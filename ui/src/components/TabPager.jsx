@@ -189,13 +189,15 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
     if (!el || typeof ResizeObserver === 'undefined') return undefined
     let width = el.clientWidth
     const observer = new ResizeObserver(() => {
-      if (el.clientWidth === width) return
-      const resting = Math.abs(el.scrollLeft - target(indexRef.current, width)) < 2
-      width = el.clientWidth
-      slide(el, target(indexRef.current), !resting)
+      if (el.clientWidth !== width) {
+        const resting = Math.abs(el.scrollLeft - target(indexRef.current, width)) < 2
+        width = el.clientWidth
+        slide(el, target(indexRef.current), !resting)
+      }
       paint(position())
     })
     observer.observe(el)
+    for (const button of seg.current.querySelectorAll('button')) observer.observe(button)
     return () => observer.disconnect()
   }, [paint, position, target])
 
