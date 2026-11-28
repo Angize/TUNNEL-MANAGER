@@ -73,6 +73,49 @@ class ResponsivePanel(unittest.TestCase):
     def resize(self, width, height):
         self.page.set_viewport_size({"width": width, "height": height})
 
+    def test_tab_highlight_follows_the_button_when_scrollbars_or_labels_change_width(self):
+        nodes = [{**self.data["nodes"]["nodes"][0], "id": str(i)} for i in range(88)]
+        with self.runtime.chromium.launch(executable_path=os.environ.get("TNL_TEST_CHROMIUM"),
+                                          ignore_default_args=["--hide-scrollbars"],
+                                          args=["--disable-features=OverlayScrollbar"]) as browser:
+            page = browser.new_page(viewport={"width": 1366, "height": 768}, reduced_motion="reduce")
+            page.route(ORIGIN + "**", self.serve)
+            page.route("**/api/nodes?*", lambda route: route.fulfill(json={"nodes": nodes, "uptime_window": 24}))
+            page.goto(ORIGIN)
+            expect(page.locator(".gauges")).to_be_visible()
+
+            def aligned(selector):
+                page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                page.wait_for_function("""selector => {
+                    const track = document.querySelector(selector)
+                    const button = track.querySelector('button[aria-pressed=true]').getBoundingClientRect()
+                    const thumb = track.querySelector('.lthumb').getBoundingClientRect()
+                    return thumb.width > 0 && Math.abs(thumb.left - button.left) <= 1
+                        && Math.abs(thumb.right - button.right) <= 1
+                }""", arg=selector, timeout=3000)
+
+            outer = ".lseg:not(.nested)"
+            for nav in (1, 2, 4):
+                page.locator(".nav .navi").nth(nav).click()
+                if nav == 1:
+                    expect(page.locator(".card.node")).to_have_count(len(nodes))
+                    page.wait_for_function("document.documentElement.scrollHeight > innerHeight")
+                    aligned(outer)
+                tabs = page.locator(outer + " button")
+                expect(tabs.first).to_be_visible()
+                for tab in tabs.all():
+                    tab.click()
+                    aligned(outer)
+                if nav == 4:
+                    tabs.nth(1).click()
+                    nested = ".lseg.nested"
+                    for tab in page.locator(nested + " button").all():
+                        tab.click()
+                        aligned(nested)
+                    # A late font or wider label can resize the selected tab without resizing the pager.
+                    page.add_style_tag(content=".lseg.snug button[aria-pressed=true] { padding-inline: 32px }")
+                    aligned(outer)
+
     def card_boxes(self, cards):
         return cards.evaluate_all("""async cards => {
             const bodies = cards.flatMap(card => [...card.querySelectorAll('.cbody, .cbody-in')])
