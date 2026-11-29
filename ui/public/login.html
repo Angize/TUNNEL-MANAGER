@@ -22,7 +22,7 @@ body{margin:0;isolation:isolate}
  --panel-shadow:0 1px 2px rgba(15,27,45,.05),0 16px 44px -28px rgba(15,27,45,.45),inset 0 1px var(--hi);
  --control-edge:#7b8ba5;--small-surface:#eef2fd;
  --receipt-bg:#d4f6e7;--receipt-edge:#8acdb5;--success-ink:#104b3b;--success-detail:#326959;
- --check-top:#299b79;--check-bottom:#09694f;--check-ink:#f3fff8;--surface-width:min(242px,100%);
+ --check-top:#299b79;--check-bottom:#09694f;--check-ink:#f3fff8;
  --out:cubic-bezier(.23,1,.32,1)
 }
 html.dark #loginLayer{
@@ -75,18 +75,20 @@ html.dark{--page:#0d1220;--accent:#8fa3ff;--glow1:#1c2a5a;--glow2:#162049}
  #themeControl:active svg,#eye:active svg{transform:scale(.9)}
  @media(max-width:480px){.login-card{max-width:356px}header{margin-bottom:22px}}
  @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
- .login-card{width:min(100%,410px);position:relative;isolation:isolate;border:0;background:transparent;box-shadow:none;backdrop-filter:none;padding:0}
+ .login-card{display:grid;grid-template-columns:minmax(0,1fr);width:min(100%,410px);position:relative;isolation:isolate;border:0;background:transparent;box-shadow:none;backdrop-filter:none;padding:0}
+ .receipt-frame,.credentials{grid-area:1 / 1;min-width:0}
+ .receipt-frame{position:relative;isolation:isolate;pointer-events:none}
  .surface{position:absolute;z-index:-1;inset:0;margin:auto;width:100%;height:100%;border-radius:26px;
  border:1px solid var(--edge);background:var(--card);box-shadow:var(--panel-shadow);backdrop-filter:blur(10px) saturate(145%);overflow:hidden}
  .surface::after{content:"";position:absolute;inset:0;opacity:0;transition:opacity 280ms ease;
  background:radial-gradient(ellipse at 82% 0%,color-mix(in srgb,var(--receipt-bg) 75%,white),transparent 68%),var(--receipt-bg)}
- .credentials{padding:28px;transition:opacity 145ms var(--out),transform 190ms var(--out)}
- .login-card[data-state="success"] .surface{width:var(--surface-width);height:86px;border-radius:22px;border-color:var(--receipt-edge);
+ .credentials{z-index:1;padding:28px;transition:opacity 145ms var(--out),transform 190ms var(--out)}
+ .login-card[data-state="success"] .receipt-frame{place-self:center;width:fit-content;min-width:min(242px,100%);max-width:100%}
+ .login-card[data-state="success"] .surface{border-radius:22px;border-color:var(--receipt-edge);
  box-shadow:0 16px 32px -22px #0c715776,inset 0 1px var(--hi)}
  .login-card[data-state="success"] .surface::after{opacity:1}
  .login-card[data-state="success"] .credentials{opacity:0;transform:translateY(-8px) scale(.97);pointer-events:none}
- .receipt{position:absolute;inset:0;margin:auto;display:flex;align-items:center;gap:13px;width:var(--surface-width);
- height:86px;padding:0 17px 0 13px;color:var(--success-ink);opacity:0;pointer-events:none;outline:none;
+ .receipt{display:flex;align-items:center;gap:13px;min-height:86px;padding:12px 17px 12px 13px;color:var(--success-ink);opacity:0;pointer-events:none;outline:none;
  transition:opacity 160ms var(--out)}
  .login-card[data-state="success"] .receipt{opacity:1;transition-delay:220ms}
  .check-seal{flex:none;position:relative;width:48px;height:48px;display:grid;place-items:center;
@@ -96,10 +98,10 @@ html.dark{--page:#0d1220;--accent:#8fa3ff;--glow1:#1c2a5a;--glow2:#162049}
  .check-seal svg{width:29px;height:29px}
  .check-stroke{stroke-dasharray:1;stroke-dashoffset:1}
  .login-card[data-state="success"] .check-stroke{stroke-dashoffset:0;transition:stroke-dashoffset 245ms var(--out) 295ms}
- .receipt-text{flex:1;min-width:0;white-space:nowrap;transform:translateY(4px);transition:transform 240ms var(--out)}
+ .receipt-text{flex:1 1 auto;min-width:0;transform:translateY(4px);transition:transform 240ms var(--out)}
  .login-card[data-state="success"] .receipt-text{transform:translateY(0);transition-delay:220ms}
  .receipt h2{font-size:22px;letter-spacing:-.045em;line-height:1.45;margin:0;font-weight:810}
- .receipt-text span{display:block;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:550;color:var(--success-detail)}
+ .receipt-text span{display:block;overflow-wrap:anywhere;font-size:12px;font-weight:550;color:var(--success-detail)}
  .signal{width:30px;height:44px;flex:none;color:var(--success-detail);opacity:.6}
  @media(max-width:480px){.credentials{padding:24px 21px}}
  @media(prefers-reduced-motion:reduce){.login-card[data-state="success"] .credentials,.receipt-text{transform:none}}
@@ -120,7 +122,6 @@ body:has(#loginLayer) > :not(#root,#loginLayer,.orbital-sky,script){visibility:h
 <div class="scene">
 <button id="themeControl" type="button" aria-label="نمایش تم تیره" title="نمایش تم تیره"></button>
 <main class="login-card" aria-labelledby="heading">
-  <div class="surface" aria-hidden="true"></div>
   <div class="credentials">
     <header>
       <div class="seal" id="seal" data-icon="entry" aria-hidden="true"></div>
@@ -149,24 +150,27 @@ body:has(#loginLayer) > :not(#root,#loginLayer,.orbital-sky,script){visibility:h
       </button>
     </form>
   </div>
-  <section class="receipt" id="receipt" tabindex="-1" aria-labelledby="confirmed" inert>
-    <div class="check-seal" aria-hidden="true">
-      <svg viewBox="0 0 32 32" fill="none">
-        <path class="check-stroke" d="M6.5 16.3 13 22.5 25.5 9.8" pathLength="1" stroke="currentColor" stroke-width="3.15" stroke-linejoin="round" stroke-linecap="round"/>
+  <div class="receipt-frame">
+    <div class="surface" aria-hidden="true"></div>
+    <section class="receipt" id="receipt" tabindex="-1" aria-labelledby="confirmed" inert>
+      <div class="check-seal" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path class="check-stroke" d="M6.5 16.3 13 22.5 25.5 9.8" pathLength="1" stroke="currentColor" stroke-width="3.15" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="receipt-text">
+        <h2 id="confirmed">ورود موفق</h2>
+        <span id="receiptDetail" aria-live="polite">خوش آمدی، <bdi id="accountName"></bdi></span>
+      </div>
+      <svg class="signal" aria-hidden="true" viewBox="0 0 37 48" fill="none">
+        <g stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <path opacity=".4" d="M36 12H26l-8 9H2M36 27H25l-8 9H6"/>
+          <circle cx="26" cy="12" r="2.2"/><circle cx="6" cy="36" r="2.2"/>
+          <circle cx="3" cy="21" r="2.6" fill="currentColor" stroke="none"/>
+        </g>
       </svg>
-    </div>
-    <div class="receipt-text">
-      <h2 id="confirmed">ورود موفق</h2>
-      <span id="receiptDetail" aria-live="polite">خوش آمدی، <bdi id="accountName"></bdi></span>
-    </div>
-    <svg class="signal" aria-hidden="true" viewBox="0 0 37 48" fill="none">
-      <g stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-        <path opacity=".4" d="M36 12H26l-8 9H2M36 27H25l-8 9H6"/>
-        <circle cx="26" cy="12" r="2.2"/><circle cx="6" cy="36" r="2.2"/>
-        <circle cx="3" cy="21" r="2.6" fill="currentColor" stroke="none"/>
-      </g>
-    </svg>
-  </section>
+    </section>
+  </div>
 </main>
 </div>
 </div>
