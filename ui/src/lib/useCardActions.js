@@ -28,7 +28,7 @@ export default function useCardActions({ link, onReload, setMessage, withBusy, w
       const bad = err || (r.d && r.d.msg ? translateError(r.d.msg) : '')
       if (!quiet) toast(bad || T(next ? 'turned_on' : 'turned_off'), bad ? 'err' : 'ok')
       await onReload()
-      return bad
+      return quiet && r.net ? { pending: true } : bad
     })
 
   const check = async () => {
@@ -39,7 +39,7 @@ export default function useCardActions({ link, onReload, setMessage, withBusy, w
     if (!r) return undefined
     if (!(r.ok && r.d.ok)) {
       setMessage({ cls: 'err', text: postError(r) })
-      return 'bad'
+      return r.net ? 'unknown' : 'bad'
     }
     if (link.enabled === false) {
       setMessage({ cls: '', text: T('conn_off') })
@@ -107,7 +107,7 @@ export default function useCardActions({ link, onReload, setMessage, withBusy, w
     const err = r.ok && r.d.ok ? '' : postError(r)
     if (!quiet) toast(err || T('t_reset_done'), err ? 'err' : 'ok')
     if (!err) onReload()
-    return err
+    return quiet && r.net ? { pending: true } : err
   }
 
   const startAct = async (key, failKey, quiet) => {
@@ -116,11 +116,11 @@ export default function useCardActions({ link, onReload, setMessage, withBusy, w
     if (!(r.ok && r.d.act)) {
       const err = postError(r, failKey)
       if (!quiet) toast(err, 'err')
-      return { err }
+      return r.net ? { pending: true } : { err }
     }
     setMessage(null)
     onReload()
-    return { act: r.d.act }
+    return { receipt: r.receipt }
   }
 
   const bulk = useRef(null)

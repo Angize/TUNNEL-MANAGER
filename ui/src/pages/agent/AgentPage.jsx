@@ -331,9 +331,8 @@ export default function AgentPage() {
         failures += 1
       }
       if (!mounted.current) return
-      if (failures >= MAX_POLL_FAILURES) {
+      if (failures === MAX_POLL_FAILURES) {
         setCoreMsg({ cls: '', text: T('cor_dl_lost') })
-        return
       }
       if (r && r.job !== job) {
         setCoreMsg(null)
@@ -350,7 +349,7 @@ export default function AgentPage() {
         return
       }
       if (r) setCoreMsg({ cls: '', progress: num(r.pct) })
-      await new Promise((done) => setTimeout(done, STAGE_POLL_MS))
+      await new Promise((done) => setTimeout(done, failures >= MAX_POLL_FAILURES ? 5000 : STAGE_POLL_MS))
     }
   }
 

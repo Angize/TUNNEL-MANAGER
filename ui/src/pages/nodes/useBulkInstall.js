@@ -23,7 +23,7 @@ const EMPTY_FORM = {
 }
 
 function lostRows(rows, why) {
-  return rows.map((r) => (r.state === 'run' || r.state === 'wait' ? { ...r, state: 'err', step: '', detail: why } : r))
+  return rows.map((r) => (r.state === 'run' || r.state === 'wait' ? { ...r, state: 'unknown', step: '', detail: why } : r))
 }
 
 function creds(form) {
@@ -95,7 +95,7 @@ export default function useBulkInstall() {
         runPageRefresh()
       }
       setBatch((b) => (b && b.id === id ? { ...b, rows, done: over, stopped } : b))
-      if (over && !openRef.current) toast(TF('nb_toast_done', { s: endText(t) }), endTone(t) === 'bad' ? 'err' : 'ok')
+      if (over && !openRef.current) toast(t.unknown ? endText(t) : TF('nb_toast_done', { s: endText(t) }), endTone(t) === 'bad' ? 'err' : t.unknown ? '' : 'ok')
     }
     const gone = () => !alive || !latest.current || latest.current.id !== id
     const tick = async () => {

@@ -200,6 +200,7 @@ function runStatus(row) {
   if (row.state === 'ok') return T('nb_ok')
   if (row.state === 'warn') return T('nb_warn')
   if (row.state === 'stop') return T('nb_stopped')
+  if (row.state === 'unknown') return 'نتیجه نامشخص'
   return row.step ? TF('nb_err_at', { s: row.step }) : T('nb_lost')
 }
 
@@ -357,6 +358,7 @@ export function BulkFooter({ bulk, list, onClose }) {
       </>
     )
   }
+  if (!t.bad && t.unknown) return <button className="ghost" onClick={onClose}>{T('close')}</button>
   if (!t.bad) {
     return (
       <button className="primary done" onClick={onClose}>

@@ -4259,7 +4259,8 @@ def api_node_install_status(d):
         events = j.get("events", ())
         if "after" in d:
             after = _int_in(d["after"], 0, len(events), Bad("transfer_cursor", "موقعیت پیگیری انتقال نامعتبر است", "invalid transfer cursor"))
-            return {"results": dict(events[after:]), "after": len(events), "transfer_done": j.get("transfer_done", False)}
+            return {"results": dict(events[after:]), "after": len(events), "submitted": bool(j.get("submission")),
+                    "transfer_done": j.get("transfer_done", False)}
         status = {k: _copy(v) for k, v in j.items() if k not in ("destination_identity", "submission", "events")}
         if events:
             status["results"] = dict(events)
@@ -13043,9 +13044,168 @@ def _act_run(h, fn):
                      error=tx_cut(_why(e) if str(e) else _FAILED, 300), ended=int(time.time()))
 
 
+_receipt_context = threading.local()
+_receipt_lock = threading.Lock()
+_receipt_live = set()
+_RECEIPT_TTL = 86400
+_RECEIPT_BOOT = secrets.token_hex(16)
+
+
+def _receipt_key(session, rid):
+    if not re.fullmatch(r"[0-9a-f]{32}", rid):
+        raise ValueError("شناسهٔ پیگیری نامعتبر است")
+    return "panel-receipt:" + hashlib.sha256(session.encode()).hexdigest() + ":" + rid
+
+
+def _receipt_finish(key, outcome):
+    try:
+        _redis().set(key, json.dumps(outcome, ensure_ascii=False), ex=_RECEIPT_TTL)
+    except Exception:
+        log_internal("request receipt")
+    finally:
+        with _receipt_lock:
+            _receipt_live.discard(key)
+
+
+def _receipt_act(h, fn, key):
+    try:
+        _act_run(h, fn)
+    finally:
+        state = {"done": "done", "fail": "failed", "cancel": "cancelled"}.get(h["state"], "unknown")
+        outcome = {"state": state, "detail": h.get("error") or h.get("note") or ""}
+        if h.get("offer"):
+            outcome["offer"] = h["offer"]
+        _receipt_finish(key, outcome)
+
+
+def _receipt_result(cmd, d, result):
+    out = {"state": "confirmed" if result.get("ok") is True else "answered"}
+    if result.get("ok") is False or result.get("error"):
+        return {"state": "failed", "detail": tx_cut(result.get("error") or result.get("msg") or "", 400)}
+    if result.get("msg"):
+        out["detail"] = tx_cut(result["msg"], 400)
+    if cmd == "link-speed":
+        out["speed"] = {field: result.get(field) for field in ("up_mbit", "down_mbit")}
+    elif cmd == "check-link":
+        out["sides"] = []
+        for side in ("a", "b"):
+            health = result.get(side + "_health") or {}
+            out["sides"].append({"online": result.get(side + "_online"),
+                                 "health": {k: health[k] for k in ("up", "alive", "leak", "rtt_ms", "loss_pct") if k in health} or None,
+                                 "error": str(result.get(side + "_error") or "")[:300]})
+    elif cmd == "node-test":
+        out["ms"] = (result.get("info") or {}).get("rtt_ms")
+    elif cmd == "proxy-test":
+        out["ms"] = result.get("reach")
+    jobs = {"update-agent": "push", "update-core": "push", "node-install": "install",
+            "transfer-prepare": "install", "transfer-run": "transfer", "core-stage": "stage",
+            "node-install-batch": "batch", "install-batch-retry": "batch"}
+    if cmd in jobs and (result.get("job") or result.get("batch") or cmd == "transfer-run"):
+        return {"state": "job", "kind": jobs[cmd], "id": result.get("batch") or result.get("job") or d.get("job"),
+                "boot": _RECEIPT_BOOT}
+    return out
+
+
+def _receipt_job(record):
+    kind, jid = record["kind"], record["id"]
+    if record["boot"] != _RECEIPT_BOOT:
+        return {"state": "unknown"}
+    try:
+        if kind == "stage":
+            job = api_core_stage_status({})
+            if job.get("job") != jid:
+                return {"state": "unknown"}
+            failed = job.get("error")
+        elif kind == "push":
+            job = api_push_status({"job": jid})
+            states = {n.get("state") for n in job["nodes"].values()}
+            if job["done"] and "skip" in states and "err" not in states:
+                return {"state": "partial"}
+            failed = "err" in states
+        elif kind == "batch":
+            job = api_install_batch({"batch": jid})
+            states = {n["state"] for n in job["rows"]}
+            if job["done"] and states.intersection(("stop", "warn")) and "err" not in states:
+                return {"state": "partial"}
+            failed = "err" in states
+        elif kind == "transfer":
+            job = api_node_install_status({"job": jid, "after": 0})
+            if not job.get("transfer_done"):
+                return {"state": "running"}
+            states = {item["state"] for item in job["results"].values()}
+            if "unknown" in states:
+                return {"state": "unknown"}
+            failed = states != {"done"}
+            return {"state": "failed" if failed else "done"}
+        else:
+            job = api_node_install_status({"job": jid})
+            failed = not job["success"]
+    except ValueError:
+        return {"state": "unknown"}
+    if not job.get("done"):
+        return {"state": "running"}
+    return {"state": "failed" if failed else "done", "detail": str(job.get("error") or job.get("banner") or "")[:400]}
+
+
+def _receipt_status(key):
+    raw = _redis().get(key)
+    if not raw:
+        return {"state": "missing"}
+    record = json.loads(raw)
+    if record["state"] == "running":
+        with _receipt_lock:
+            live = key in _receipt_live
+        if not live:
+            record = json.loads(_redis().get(key) or '{"state":"missing"}')
+            if record["state"] == "running":
+                return {"state": "unknown"}
+    if record["state"] == "job":
+        outcome = _receipt_job(record)
+        if outcome["state"] not in ("running", "unknown"):
+            _receipt_finish(key, outcome)
+        return outcome
+    return record
+
+
+def _receipt_call(key, cmd, data):
+    with _receipt_lock:
+        if key in _receipt_live:
+            raise ValueError("این درخواست قبلاً ثبت شده است")
+        _receipt_live.add(key)
+    try:
+        claimed = _redis().set(key, '{"state":"running"}', nx=True, ex=_RECEIPT_TTL)
+    except Exception as e:
+        with _receipt_lock:
+            _receipt_live.discard(key)
+        raise StoreError(_store_msg(e)) from None
+    if not claimed:
+        with _receipt_lock:
+            _receipt_live.discard(key)
+        raise ValueError("این درخواست قبلاً ثبت شده است")
+    _receipt_context.key = key
+    _receipt_context.deferred = False
+    try:
+        result = API[cmd](data)
+    except Exception as e:
+        detail = str(e) if isinstance(e, (ValueError, RegistryError)) else "خطای داخلی پنل"
+        _receipt_finish(key, {"state": "failed", "detail": detail[:400]})
+        raise
+    else:
+        if not _receipt_context.deferred:
+            _receipt_finish(key, _receipt_result(cmd, data, result))
+        return result
+    finally:
+        _receipt_context.key = None
+
+
 def act_start(key, fn, target="", page="", ttype="", more=None):
     h = _act_open(key, target, page, ttype, more)
-    threading.Thread(target=_act_run, args=(h, fn), daemon=True).start()
+    receipt = getattr(_receipt_context, "key", None)
+    if receipt:
+        threading.Thread(target=_receipt_act, args=(h, fn, receipt), daemon=True).start()
+        _receipt_context.deferred = True
+    else:
+        threading.Thread(target=_act_run, args=(h, fn), daemon=True).start()
     return {"ok": True, "act": key}
 
 
@@ -13428,6 +13588,17 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, blob, ctype, cache=cache)
         elif path == "/api/dl":
             self._dl()
+        elif path == "/api/request-status":
+            if not self._user():
+                self._fail("unauthorized", False)
+                return
+            try:
+                rid = query_dict(self.path).get("id", "")
+                self._send(200, _receipt_status(self._request_key(rid)))
+            except ValueError as e:
+                self._send(400, {"error": str(e)})
+            except Exception:
+                self._fail("internal", False)
         elif path.startswith("/api/"):
             self._api(path[5:], "GET")
         else:
@@ -13623,6 +13794,9 @@ class Handler(BaseHTTPRequestHandler):
         if en and code in API_REFUSED:
             self._api_log("warn", "api-refused", tx(*API_REFUSED[code], cmd), cmd, method, API_MSG[code][1])
 
+    def _request_key(self, rid):
+        return _receipt_key(SimpleCookie(self.headers["Cookie"])["tnl_session"].value, rid)
+
     def _api(self, cmd, method):
         en = (self.headers.get("Authorization", "").startswith("Bearer ")
               or "tnl_session" not in self.headers.get("Cookie", ""))
@@ -13655,7 +13829,11 @@ class Handler(BaseHTTPRequestHandler):
             self._refuse("token_cdn", cmd, method, en)
             return
         try:
-            res = API[cmd](d)
+            rid = self.headers.get("X-Panel-Request")
+            if rid and not via_token and method == "POST" and cmd in MUTATIONS:
+                res = _receipt_call(self._request_key(rid), cmd, d)
+            else:
+                res = API[cmd](d)
             status, body = _en_reply(res) if via_token else (200, res)
             self._send(status, body)
             if status != 200:

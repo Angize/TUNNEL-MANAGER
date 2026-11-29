@@ -145,7 +145,7 @@ function CoreCard({ link, act, activeEdge, onEdit, onReload, onTag, register, se
     setMessage(null)
     onReload()
     if (!link.cdn || body.cdn_keep) return
-    const verdict = await waitDone(r.d.act)
+    const verdict = await waitDone(r.receipt)
     if (verdict.offer === 'cdn_skip') await skipCdn(verdict.err, force)
   }
 

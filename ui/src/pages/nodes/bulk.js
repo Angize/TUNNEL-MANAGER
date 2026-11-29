@@ -118,7 +118,7 @@ export function listCounts(rows) {
 }
 
 export function tally(rows) {
-  const t = { ok: 0, warn: 0, err: 0, stop: 0, run: 0, wait: 0 }
+  const t = { ok: 0, warn: 0, err: 0, stop: 0, run: 0, wait: 0, unknown: 0 }
   for (const r of rows) t[r.state] = (t[r.state] || 0) + 1
   t.good = t.ok + t.warn
   t.bad = t.err + t.stop
@@ -127,7 +127,7 @@ export function tally(rows) {
 }
 
 export function endTone(t) {
-  return t.err ? 'bad' : t.stop ? 'mid' : 'ok'
+  return t.err ? 'bad' : t.stop || t.unknown ? 'mid' : 'ok'
 }
 
 export function endText(t) {
@@ -135,6 +135,7 @@ export function endText(t) {
     ['nb_part_ok', t.good],
     ['nb_part_err', t.err],
     ['nb_part_stop', t.stop],
+    ['nb_part_unknown', t.unknown],
   ]
     .filter(([, n]) => n)
     .map(([key, n]) => TF(key, { n }))

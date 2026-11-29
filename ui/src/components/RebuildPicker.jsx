@@ -59,10 +59,10 @@ export default function RebuildPicker({ id, start, onStart, onClose, onDone }) {
       return
     }
     onStart()
-    const verdict = await waitAccepted(r.d.act, () => true)
+    const verdict = await waitAccepted(r.receipt, () => true)
     if (verdict.gone) return
     onClose()
-    if (verdict.lost) toast(verdict.err, 'err')
+    if (verdict.err && !verdict.cancelled) toast(verdict.err, 'err')
     else if (!verdict.err && !verdict.cancelled) onDone()
   }
 

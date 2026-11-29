@@ -95,9 +95,10 @@ export default function useBulk({ list, command, onDone }) {
     const res = await cardAction(link, toggle ? 'toggle' : action.key, action.enabled)
     if (res === undefined) return T('bulk_busy')
     if (typeof res === 'string') return res
+    if (res.pending) return res
     if (res.err) return res.err
-    const w = await waitDone(res.act)
-    return w.ok ? '' : w.err
+    const w = await waitDone(res.receipt)
+    return w.pending ? w : w.ok ? '' : w.err
   }
 
   const execute = async (action, links) => {
@@ -106,6 +107,7 @@ export default function useBulk({ list, command, onDone }) {
     stopRef.current = false
     let ok = 0
     let bad = 0
+    let unknown = 0
     let skipped = 0
     let firstErr = ''
 
@@ -116,6 +118,7 @@ export default function useBulk({ list, command, onDone }) {
           links.map(async (link) => {
             const res = await cardAction(link, 'ping')
             if (res === 'ok') ok++
+            else if (res === 'unknown') unknown++
             else if (res === 'bad') bad++
             setRun((r) => r && { ...r, i: r.i + 1 })
           })
@@ -129,6 +132,7 @@ export default function useBulk({ list, command, onDone }) {
           setRun({ key: action.key, i: i + 1, k })
           const err = await runOne(action, links[i])
           if (!err) ok++
+          else if (err.pending) unknown++
           else {
             bad++
             if (!firstErr) firstErr = links[i].name + ': ' + err
@@ -147,8 +151,9 @@ export default function useBulk({ list, command, onDone }) {
     })
     if (bad && action.key !== 'ping') msg += TF('bulk_bad', { n: bad })
     if (skipped) msg += TF('bulk_skip', { n: skipped })
+    if (unknown) msg += ' · ' + unknown + ' نتیجه نامشخص'
     if (firstErr) msg += ' — ' + firstErr
-    toast(msg, bad ? 'err' : 'ok')
+    toast(msg, bad ? 'err' : unknown ? '' : 'ok')
     await onDone()
   }
 

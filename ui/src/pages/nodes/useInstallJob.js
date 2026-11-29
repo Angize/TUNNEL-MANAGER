@@ -39,6 +39,7 @@ export default function useInstallJob({ onFinished }) {
       .then((d) => {
         c.polling = false
         c.failures = 0
+        c.error = ''
         c.steps = d.steps
         c.transfer = d.transfer
         if (d.banner) c.banner = d.banner
@@ -57,9 +58,6 @@ export default function useInstallJob({ onFinished }) {
         c.failures++
         if (c.failures >= MAX_POLL_FAILURES) {
           c.error = T('inst_panel_lost')
-          c.resume = true
-          c.done = true
-          c.success = false
         }
       })
   }, [])
@@ -69,7 +67,6 @@ export default function useInstallJob({ onFinished }) {
       job: c.job,
       hostkey: c.hostkey,
       steps: c.steps,
-      resume: !!c.resume,
       revealIdx: c.revealIdx,
       banner: c.banner,
       error: c.error,
@@ -83,7 +80,7 @@ export default function useInstallJob({ onFinished }) {
     if (!c || c.cancelled) return
 
     const t = now()
-    if (!c.done && !c.polling && t - c.lastPoll >= POLL_MS) {
+    if (!c.done && !c.polling && t - c.lastPoll >= (c.failures >= MAX_POLL_FAILURES ? 5000 : POLL_MS)) {
       c.polling = true
       c.lastPoll = t
       poll(c)
@@ -121,17 +118,17 @@ export default function useInstallJob({ onFinished }) {
   }, [poll, publish])
 
   const start = useCallback(
-    (jobId, previous) => {
+    (jobId) => {
       stop()
       job.current = {
         job: jobId,
-        steps: previous?.steps || [],
+        steps: [],
         banner: T('inst_installing'),
         done: false,
         success: false,
         hostkey: false,
         error: '',
-        revealIdx: previous?.revealIdx || 1,
+        revealIdx: 1,
         lastReveal: now(),
         lastPoll: 0,
         polling: false,
