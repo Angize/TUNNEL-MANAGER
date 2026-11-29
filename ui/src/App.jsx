@@ -5,6 +5,7 @@ import TopBar from './shell/TopBar.jsx'
 import TabBar from './shell/TabBar.jsx'
 import ReadinessBar from './shell/ReadinessBar.jsx'
 import ConnBar from './shell/ConnBar.jsx'
+import RequestResults from './shell/RequestResults.jsx'
 import CommandPalette from './shell/CommandPalette.jsx'
 import { apiGet } from './lib/api.js'
 import { LOGS_SEEN_KEY, getLS, setLS } from './lib/storage.js'
@@ -298,6 +299,7 @@ function Shell() {
         />
         <main className="main">
           <TopBar dark={dark} onToggleTheme={onToggleTheme} />
+          <RequestResults />
           <Reveal show={!!lost}>
             <ConnBar
               lost={lost}

@@ -59,7 +59,7 @@ export default function InstallProgress({ state, onForgetKey }) {
   const running = !state.finished
   const total = state.steps.length
   const at = Math.min(Math.max(state.revealIdx, 1), total)
-  const bannerText = running ? state.steps[at - 1]?.label || T('inst_ssh') : state.error || state.banner
+  const bannerText = state.error || (running ? state.steps[at - 1]?.label || T('inst_ssh') : state.banner)
   const shownSteps = running ? [] : state.steps.filter(step => step.state === 'err' || step.state === 'warn')
 
   return <InstallReport

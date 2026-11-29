@@ -112,12 +112,13 @@ export function translateError(msg) {
 }
 
 export function readError(failure) {
+  if (failure.tracked && failure.net) return postError(failure)
   const msg = failure instanceof ApiError ? failure.message : failure.d && (failure.d.error || failure.d.msg)
   if (msg) return translateError(msg)
   return T(failure.ok ? 'failed' : 'net_read')
 }
 
 export function postError(r, fallbackKey) {
-  if (r.net) return T(r.net === 'timeout' ? 'net_timeout' : 'net_drop')
+  if (r.net) return T(r.net === 'timeout' ? 'net_timeout' : 'net_drop') + (r.tracked ? ' نتیجه در بالای صفحه پیگیری می‌شود.' : '')
   return translateError(r.d.error || r.d.msg || T(fallbackKey || 'failed'))
 }

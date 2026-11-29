@@ -44,6 +44,11 @@
   border-radius: 10px;
 }
 
+.request-result bdi,
+.request-result .rdtx span {
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 520px) {
   .rdbar {
     display: grid;

@@ -46,12 +46,15 @@ const outcomes = {
   lost: 'نود در پنل به‌روز شد. پاک‌سازی مبدأ انجام نشد؛ آن را دستی بررسی کن.'
 }
 
-export async function runTransfer(job, picked, clean, publish) {
-  const r = await apiPost('transfer-run', { job, links: picked.map(t => t.id), clean })
-  if (!r.ok || !r.d.ok) throw Error(postError(r))
+export async function runTransfer(job, picked, clean, publish, followOnly) {
+  if (!followOnly) {
+    const r = await apiPost('transfer-run', { job, links: picked.map(t => t.id), clean })
+    if (!r.ok || !r.d.ok) throw Error(postError(r))
+  }
   let after = 0
   for (;;) {
     const j = await readJob(job, after)
+    if (!j.submitted) throw Error('تا این لحظه شروع این انتقال در پنل ثبت نشده است.')
     const changed = {}
     for (const [id,row] of Object.entries(j.results || {})) {
       const done = row.state === 'done'

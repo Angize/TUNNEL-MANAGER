@@ -8,13 +8,49 @@ import { num } from '../lib/num.js'
 import { sameDeep } from '../lib/sameDeep.js'
 import { T } from '../i18n/fa.js'
 
+import { dismissRequest, showRequest } from '../lib/requestRecovery.js'
+
 const ActsContext = createContext(null)
 
-const ACCEPT_TIMEOUT_MS = 45000
+const ACCEPT_TIMEOUT_MS = 1500
 const ACCEPT_POLL_MS = 280
 const DONE_TIMEOUT_MS = 600000
 const DONE_POLL_MS = 900
 const RUN_POLL_MS = 600
+
+async function waitForReceipt(id, timeout, interval, stillMounted) {
+  const end = Date.now() + timeout
+  while (Date.now() < end) {
+    if (stillMounted && !stillMounted()) return { gone: true }
+    let result
+    try {
+      result = await apiGet('request-status?id=' + id)
+    } catch {
+      break
+    }
+    if (stillMounted && !stillMounted()) return { gone: true }
+    if (result.state === 'done') {
+      dismissRequest(id)
+      return { ok: true }
+    }
+    if (result.state === 'failed') {
+      return { err: result.detail || T('failed'), offer: result.offer }
+    }
+    if (result.state === 'cancelled') return { cancelled: true, err: T('a_st_cancel') }
+    if (result.state !== 'running') break
+    await new Promise(resolve => setTimeout(resolve, interval))
+  }
+  showRequest(id)
+  return { pending: true }
+}
+
+function waitAccepted(id, stillMounted) {
+  return waitForReceipt(id, ACCEPT_TIMEOUT_MS, ACCEPT_POLL_MS, stillMounted)
+}
+
+function waitDone(id) {
+  return waitForReceipt(id, DONE_TIMEOUT_MS, DONE_POLL_MS)
+}
 
 function actsState(r) {
   for (const act of Object.values(r.acts)) {
@@ -115,50 +151,6 @@ export function ActsProvider({ children }) {
     [refresh]
   )
 
-  const waitAccepted = useCallback(async (key, stillMounted) => {
-    const end = Date.now() + ACCEPT_TIMEOUT_MS
-    while (Date.now() < end) {
-      if (stillMounted && !stillMounted()) return { gone: true }
-      let r = null
-      try {
-        r = await apiGet('acts')
-      } catch {
-        r = null
-      }
-      if (r) {
-        apply(r)
-        const act = r.acts[key]
-        if (!act) return { err: T('act_lost'), lost: true }
-        if (act.state === 'fail') return { err: act.error }
-        if (act.state === 'cancel') return { cancelled: true }
-        if (act.state === 'done' || num(act.si) >= 1) return { ok: true }
-      }
-      await new Promise((done) => setTimeout(done, ACCEPT_POLL_MS))
-    }
-    return { ok: true }
-  }, [apply])
-
-  const waitDone = useCallback(async (key) => {
-    const end = Date.now() + DONE_TIMEOUT_MS
-    while (Date.now() < end) {
-      await new Promise((done) => setTimeout(done, DONE_POLL_MS))
-      let r = null
-      try {
-        r = await apiGet('acts')
-      } catch {
-        r = null
-      }
-      if (!r) continue
-      apply(r)
-      const act = r.acts[key]
-      if (!act) return { err: T('act_lost') }
-      if (act.state === 'done') return { ok: true }
-      if (act.state === 'fail') return { err: act.error, offer: act.offer || '' }
-      if (act.state === 'cancel') return { err: T('a_st_cancel') }
-    }
-    return { err: T('bulk_timeout') }
-  }, [apply])
-
   const value = useMemo(
     () => ({
       acts: state.acts,
@@ -173,7 +165,7 @@ export function ActsProvider({ children }) {
       waitDone,
       dismissTick,
     }),
-    [state, actFor, pendingFor, dismiss, cancel, refresh, waitAccepted, waitDone, dismissTick]
+    [state, actFor, pendingFor, dismiss, cancel, refresh, dismissTick]
   )
 
   return <ActsContext.Provider value={value}>{children}</ActsContext.Provider>

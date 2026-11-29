@@ -86,11 +86,6 @@ export default function TransferModal({ node, nodes, filtered, minimized, onMini
     setErrors(e => ({ ...e, [key === 'pass' || key === 'key' || key === 'mode' ? 'auth' : key]: '' }))
   }
   async function prepare() {
-    if (progress?.resume) {
-      setBusy(true)
-      start(progress.job, progress)
-      return
-    }
     const issues = formErrors(form, node)
     if (chosenProxy?.on && !proxies.some(p => p.id === chosenProxy.id)) issues.proxy = 'یک پروکسی از فهرست انتخاب کن.'
     setErrors(issues)
@@ -123,7 +118,7 @@ export default function TransferModal({ node, nodes, filtered, minimized, onMini
     setFault(''); setBusy(true)
     setResults(rows => rows || Object.fromEntries(picked.map(t => [t.id,{ status: 'در صف' }])))
     try {
-      await runTransfer(progress.job, picked, clean, changes => setResults(r => ({ ...r, ...changes })))
+      await runTransfer(progress.job, picked, clean, changes => setResults(r => ({ ...r, ...changes })), !!results)
     } catch (err) {
       setFault(err.message)
       setResults(rows => Object.fromEntries(Object.entries(rows).map(([id, row]) =>

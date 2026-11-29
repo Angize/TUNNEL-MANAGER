@@ -194,11 +194,6 @@ export default function NodeAddModal({ onClose, onAdded, bulk }) {
   const submit = () => {
     if (mode !== 'auto') return addManual()
     if (installed) return onClose()
-    if (progress?.resume) {
-      setBusy(true)
-      start(progress.job, progress)
-      return
-    }
     return autoInstall()
   }
 
@@ -209,7 +204,7 @@ export default function NodeAddModal({ onClose, onAdded, bulk }) {
   ) : mode === 'auto' ? (
     <>
       <Icon name="ssh" />
-      {progress?.resume ? 'پیگیری وضعیت نصب' : progress?.finished && !progress.success ? T('inst_retry') : T('nadd_install_connect')}
+      {progress?.finished && !progress.success ? T('inst_retry') : T('nadd_install_connect')}
     </>
   ) : (
     <>

@@ -157,7 +157,7 @@ export default function TunnelCreateModal({ onClose, onCreated }) {
       alertBox(postError(r))
       return
     }
-    const verdict = await waitAccepted(r.d.act, () => mounted.current)
+    const verdict = await waitAccepted(r.receipt, () => mounted.current)
     if (verdict.gone) return
     if (verdict.err || verdict.cancelled) {
       setMessage('')
@@ -165,7 +165,8 @@ export default function TunnelCreateModal({ onClose, onCreated }) {
       return
     }
     setMessage('')
-    if (await markSaved(T('created_ok'))) onClose()
+    if (verdict.pending) onClose()
+    else if (await markSaved(T('created_ok'))) onClose()
     onCreated()
   }
 

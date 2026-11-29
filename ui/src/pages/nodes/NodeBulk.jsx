@@ -200,6 +200,7 @@ function runStatus(row) {
   if (row.state === 'ok') return T('nb_ok')
   if (row.state === 'warn') return T('nb_warn')
   if (row.state === 'stop') return T('nb_stopped')
+  if (row.state === 'unknown') return 'نتیجه نامشخص'
   return row.step ? TF('nb_err_at', { s: row.step }) : T('nb_lost')
 }
 
@@ -270,7 +271,7 @@ export function BulkRun({ batch, onRetry }) {
       <div className={'bsum bcard ' + tone} role="status">
         <div className="bsumhd">
           <b className="bsumn">{TF('nb_done_of', { d: t.end, n })}</b>
-          {batch.done ? <span className="bsumtx">{T('nb_finished')}</span> : null}
+          {batch.done && !t.unknown ? <span className="bsumtx">{T('nb_finished')}</span> : null}
           <span className="bchips">
             {[
               ['ok', 'check', t.ok],
@@ -357,6 +358,7 @@ export function BulkFooter({ bulk, list, onClose }) {
       </>
     )
   }
+  if (!t.bad && t.unknown) return <button className="ghost" onClick={onClose}>{T('close')}</button>
   if (!t.bad) {
     return (
       <button className="primary done" onClick={onClose}>
@@ -393,7 +395,7 @@ function BulkFab({ batch, hidden, onOpen }) {
   return (
     <button type="button" className={'bfab ' + tone + (visible ? '' : ' out')} inert={!visible} onClick={onOpen}>
       {b.done ? <Icon name={TONE_ICON[tone]} /> : <span className="ispin" />}
-      <span>{b.done ? T('nb_fab_done') : T('nb_fab')}</span>
+      <span>{t.unknown ? T('nb_batch_unknown') : b.done ? T('nb_fab_done') : T('nb_fab')}</span>
       <span className="bfn">
         {t.end}
         <s>/{n}</s>

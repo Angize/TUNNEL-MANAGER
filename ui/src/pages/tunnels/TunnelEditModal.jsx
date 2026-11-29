@@ -149,7 +149,7 @@ export default function TunnelEditModal({ link, onClose, onSaved }) {
       alertBox(postError(r))
       return
     }
-    const verdict = await waitAccepted(r.d.act, () => mounted.current)
+    const verdict = await waitAccepted(r.receipt, () => mounted.current)
     if (verdict.gone) return
     if (verdict.err || verdict.cancelled) {
       setMessage('')
@@ -157,7 +157,8 @@ export default function TunnelEditModal({ link, onClose, onSaved }) {
       return
     }
     setMessage('')
-    if (await markSaved(T('saved_ok'))) onClose()
+    if (verdict.pending) onClose()
+    else if (await markSaved(T('saved_ok'))) onClose()
     onSaved()
   }
 

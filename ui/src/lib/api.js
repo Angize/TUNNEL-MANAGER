@@ -1,4 +1,5 @@
 import { askBox } from './dialog.js'
+import { beginRequest, clearRequests, dismissRequest, retainJob, showRequest } from './requestRecovery.js'
 import { T } from '../i18n/fa.js'
 
 export const NET_TIMEOUT = 20000
@@ -21,6 +22,7 @@ let signedOut = false
 function leaveIfSignedOut(status) {
   if (status !== 401 || signedOut) return
   signedOut = true
+  clearRequests()
   location.replace('/')
 }
 
@@ -75,18 +77,29 @@ export async function apiGet(path, onProgress) {
 }
 
 export async function apiPost(path, body, ms) {
+  const id = beginRequest(path, body)
   const g = abortAfter(ms || NET_POST_TIMEOUT)
   try {
     const r = await fetch('/api/' + path, {
       method: 'POST',
-      headers: HEADERS,
+      headers: id ? { ...HEADERS, 'X-Panel-Request': id } : HEADERS,
       body: JSON.stringify(body || {}),
       signal: g.signal,
     })
     leaveIfSignedOut(r.status)
-    return { ok: r.ok, d: await readBody(r) }
+    if (id && [502, 503, 504].includes(r.status)) {
+      showRequest(id)
+      return { ok: false, d: {}, tracked: true, net: 'drop' }
+    }
+    const d = id || r.ok ? await r.json() : await readBody(r)
+    const jobStarted = d?.ok && ((d.act && path !== 'act-cancel') || d.batch ||
+      (d.job && !['push-cancel', 'push-pause'].includes(path)) || path === 'transfer-run')
+    if (id && jobStarted) retainJob(id)
+    else dismissRequest(id)
+    return { ok: r.ok, d, receipt: id }
   } catch (e) {
-    return { ok: false, d: {}, net: e && e.name === 'AbortError' ? 'timeout' : 'drop' }
+    showRequest(id)
+    return { ok: false, d: {}, tracked: !!id, net: e && e.name === 'AbortError' ? 'timeout' : 'drop' }
   } finally {
     clearTimeout(g.timer)
   }
@@ -95,5 +108,6 @@ export async function apiPost(path, body, ms) {
 export async function logout() {
   if (!(await askBox(T('logout_q'), T('logout_yes')))) return
   await apiPost('logout')
+  clearRequests()
   location.href = '/'
 }

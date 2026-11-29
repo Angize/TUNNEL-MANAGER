@@ -15,8 +15,6 @@ export default function usePushJob({ onSettled }) {
   const [seeded, setSeeded] = useState({})
   const job = useRef(null)
   const settle = useRef(0)
-  const recover = useRef(0)
-  const adoptRef = useRef(null)
   const alive = useRef(true)
   const onSettledRef = useRef(onSettled)
 
@@ -27,7 +25,6 @@ export default function usePushJob({ onSettled }) {
     return () => {
       alive.current = false
       window.clearTimeout(settle.current)
-      window.clearInterval(recover.current)
     }
   }, [])
 
@@ -50,17 +47,8 @@ export default function usePushJob({ onSettled }) {
         if (!alive.current) return
         if (!r) {
           failures += 1
-          if (failures >= MAX_POLL_FAILURES) {
+          if (failures === MAX_POLL_FAILURES) {
             toast(T('ag_p_lost'), 'err')
-            window.clearInterval(recover.current)
-            recover.current = window.setInterval(() => {
-              if (!alive.current || job.current) {
-                window.clearInterval(recover.current)
-                return
-              }
-              if (adoptRef.current) adoptRef.current()
-            }, RECOVER_MS)
-            return
           }
         } else {
           failures = 0
@@ -68,7 +56,7 @@ export default function usePushJob({ onSettled }) {
           setState(r)
           if (r.done) break
         }
-        await new Promise((done) => setTimeout(done, POLL_MS))
+        await new Promise((done) => setTimeout(done, failures >= MAX_POLL_FAILURES ? RECOVER_MS : POLL_MS))
       }
     } finally {
       job.current = null
@@ -99,7 +87,6 @@ export default function usePushJob({ onSettled }) {
     poll()
   }, [poll])
 
-  adoptRef.current = adopt
 
   const start = useCallback(
     async (command, body, ids) => {

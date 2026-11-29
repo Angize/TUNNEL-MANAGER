@@ -324,7 +324,7 @@ export default function CoreFormModal({ link, onClose, onDone }) {
       await stop(postError(r))
       return
     }
-    const verdict = await waitAccepted(r.d.act, () => mounted.current)
+    const verdict = await waitAccepted(r.receipt, () => mounted.current)
     if (verdict.gone) return
     if (verdict.err || verdict.cancelled) {
       await stop(verdict.cancelled ? T('a_stopped') : translateError(verdict.err) || T('failed'))
@@ -332,7 +332,8 @@ export default function CoreFormModal({ link, onClose, onDone }) {
     }
     setMessage('')
     setMade([])
-    if (await markSaved(T(link ? 'saved_ok' : 'created_ok'))) onClose()
+    if (verdict.pending) onClose()
+    else if (await markSaved(T(link ? 'saved_ok' : 'created_ok'))) onClose()
     onDone()
   }
 
