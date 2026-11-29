@@ -203,6 +203,44 @@ class PanelLogin(unittest.TestCase):
         self.assertTrue(any(c["name"] == "tnl_session" and c["httpOnly"] for c in self.page.context.cookies()))
         self.assertEqual(sent, [{"user": "اشتباه", "pass": "wrong"}, {"user": self.username, "pass": self.password}])
 
+    def test_success_card_contains_the_entire_signed_in_username(self):
+        cases = ((375, "itsMaMaD"), (320, "EdgeOperator" * 12), (1280, "اپراتور-تهران-Edge42" * 6))
+        pending = []
+        self.page.route("**/api/ui-config", lambda route: pending.append(route))
+        for width, name in cases:
+            with self.subTest(width=width, name=name), patch.dict(self.server.conf, user=name):
+                self.page.context.clear_cookies()
+                self.page.set_viewport_size({"width": width, "height": 812})
+                self.page.goto(self.origin)
+                self.page.evaluate("document.fonts.ready")
+                self.user.fill(name)
+                self.password_field.fill(self.password)
+                with self.page.expect_request(lambda r: r.url.endswith("/api/ui-config")):
+                    self.password_field.press("Enter")
+                try:
+                    account = self.page.locator("#accountName")
+                    expect(account).to_have_text(name)
+                    bounds = account.evaluate("""el => {
+                        const detail = el.parentElement
+                        const frame = document.querySelector('.surface').getBoundingClientRect()
+                        const line = detail.getBoundingClientRect()
+                        const range = document.createRange()
+                        range.selectNodeContents(el)
+                        const text = [...range.getClientRects()]
+                        return {
+                            overflow: detail.scrollWidth - detail.clientWidth,
+                            inside: text.length > 0 && text.every(r => r.left >= line.left - 1 &&
+                                r.right <= line.right + 1 && r.top >= frame.top && r.bottom <= frame.bottom),
+                            onScreen: frame.left >= 0 && frame.right <= innerWidth
+                        }
+                    }""")
+                    self.assertLessEqual(bounds["overflow"], 1)
+                    self.assertTrue(bounds["inside"])
+                    self.assertTrue(bounds["onScreen"])
+                finally:
+                    pending.pop().fulfill(status=503, json={})
+                    expect(self.page.locator("#loginLayer")).to_have_count(0)
+
     def test_confirmed_login_waits_for_slow_overview_then_reveals_it_on_the_same_sky(self):
         self.page.emulate_media(reduced_motion="no-preference")
         self.page.set_viewport_size({"width": 1280, "height": 800})
