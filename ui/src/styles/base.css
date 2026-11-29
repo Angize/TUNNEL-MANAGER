@@ -67,6 +67,10 @@ h1 {
   margin: 4px 2px;
 }
 
+#view h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
 .sub {
   color: var(--sub);
   font-size: 12.5px;
