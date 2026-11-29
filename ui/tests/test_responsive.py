@@ -73,6 +73,63 @@ class ResponsivePanel(unittest.TestCase):
     def resize(self, width, height):
         self.page.set_viewport_size({"width": width, "height": height})
 
+    def test_long_identifiers_fit_in_overview_cards_and_proxy_editor(self):
+        name = "edge" + "m" * 44
+        host = "2001:db8:8a2e:370:7334:abcd:1234:5678"
+        node = {**self.data["nodes"]["nodes"][0], "name": name, "host": host,
+                "proxy_on": True, "proxy_id": "other", "proxy_name": name}
+        proxy = {"id": "proxy1", "name": name, "addr": "192.0.2.1:1080", "online": True,
+                 "status": {}, "nodes": [], "tunnels": [], "cdn": []}
+        summary = {**self.data["summary"], "alerts": [{"page": "nodes", "msg": "نود " + name}],
+                   "heat": [{"name": name, "online": True, "pct": 25, "met": "cpu"}]}
+        self.page.route("**/api/summary", lambda route: route.fulfill(json=summary))
+        self.page.route("**/api/proxies", lambda route: route.fulfill(json={"proxies": [proxy]}))
+        self.page.route("**/api/nodes", lambda route: route.fulfill(json={"nodes": [node]}))
+        self.page.route("**/api/node-names", lambda route: route.fulfill(json={"nodes": [node]}))
+        self.resize(320, 640)
+        self.page.reload()
+
+        def fits(selector):
+            box = self.page.locator(selector).first
+            expect(box).to_be_visible()
+            self.assertLessEqual(box.evaluate("e => e.scrollWidth - e.clientWidth"), 1, selector)
+
+        fits(".oalert .msg")
+        fits(".sgp")
+        self.page.keyboard.press("Control+k")
+        self.page.locator(".palin input").fill(name)
+        expect(self.page.locator(".palsub").first).to_have_text(host)
+        fits(".palrow:has(.palsub)")
+        fits(".palsub")
+        self.page.keyboard.press("Escape")
+        self.page.locator(".tabbar button").nth(1).click()
+        self.page.locator(".lseg button").nth(1).click()
+        card = self.page.locator("[data-rid=proxy1]")
+        card.locator(".chead").click()
+        card.get_by_role("button", name="ویرایش", exact=True).click()
+        row = self.page.locator(".pxnlist [role=checkbox]").first
+        expect(row).to_contain_text(host)
+        for width in (320, 393, 1366):
+            self.resize(width, 720)
+            for selector in (".modal .ttl", ".modal .sb", ".pxnlist .msrow", ".pxnname", ".pxother", ".pxnlist .mssub"):
+                fits(selector)
+        row.click()
+        expect(row).to_have_attribute("aria-checked", "true")
+
+    def test_buffer_controls_fit_in_their_settings_columns(self):
+        self.page.locator(".nav .navi").nth(4).click()
+        self.page.locator(".lseg:not(.nested) button").last.click()
+        rows = self.page.locator(".sc-perf .sr.half")
+        expect(rows).to_have_count(2)
+        for width in (320, 360, 393, 768, 1366):
+            self.resize(width, 720)
+            overflow = rows.evaluate_all("""rows => rows.map(row => {
+                const bounds = row.getBoundingClientRect()
+                const control = row.querySelector('.stepper').getBoundingClientRect()
+                return Math.max(bounds.left - control.left, control.right - bounds.right)
+            })""")
+            self.assertLessEqual(max(overflow), 1, width)
+
     def test_tab_highlight_follows_the_button_when_scrollbars_or_labels_change_width(self):
         nodes = [{**self.data["nodes"]["nodes"][0], "id": str(i)} for i in range(88)]
         with self.runtime.chromium.launch(executable_path=os.environ.get("TNL_TEST_CHROMIUM"),
