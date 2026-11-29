@@ -242,6 +242,16 @@
   }
 }
 
+@container (max-width: 340px) {
+  .sgb {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sgb > .sr.half:has(+ .sr.half:last-child) {
+    border-bottom: 1px dashed var(--bord);
+  }
+}
+
 .srctl input.search {
   min-width: 0;
   padding: 0 12px;
