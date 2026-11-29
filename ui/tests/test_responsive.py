@@ -138,7 +138,7 @@ class ResponsivePanel(unittest.TestCase):
         for name, shape in (("نمایش تم روشن", sun), ("نمایش تم تیره", moon)):
             expect(theme).to_have_accessible_name(name)
             self.assertEqual(theme.locator("svg").evaluate(glyph), shape)
-            expect(self.page.locator("#seal .person")).to_have_css("stroke", theme.evaluate("el => getComputedStyle(el).color"))
+            expect(self.page.locator("#seal svg")).to_have_css("stroke", theme.evaluate("el => getComputedStyle(el).color"))
             theme.click()
 
         pulse = self.page.locator("#relayDot")
