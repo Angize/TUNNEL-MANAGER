@@ -113,6 +113,7 @@ export default {
   nb_part_err: '{n} ناموفق',
   nb_part_stop: '{n} لغو شد',
   nb_part_unknown: '{n} نتیجه نامشخص',
+  nb_batch_unknown: 'نتیجهٔ نصب گروهی نامشخص است',
   nb_fab: 'نصبِ گروهی',
   nb_fab_done: 'نصبِ گروهی تمام شد',
   nb_toast_done: 'نصبِ گروهی تمام شد: {s}',

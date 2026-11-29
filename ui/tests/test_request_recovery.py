@@ -239,6 +239,15 @@ class RequestRecovery(unittest.TestCase):
         receipt = self.page.request.get(self.origin + "/api/request-status?id=" + rid).json()
         self.assertEqual(receipt, {"state": "failed", "detail": "انجام نشد"})
 
+    def test_missing_bulk_install_is_reported_as_unknown(self):
+        def batch(d):
+            if d.get("batch"):
+                raise ValueError("ردیف نصب در پنل پیدا نشد")
+            return {"batch": "j", "done": False, "rows": [{"state": "run", "name": "east", "host": "192.0.2.1"}]}
+        with patch.dict(self.panel.API, {"install-batch": batch}):
+            self.page.goto(self.origin)
+            expect(self.page.locator("button.bfab")).to_contain_text("نتیجهٔ نصب گروهی نامشخص است")
+
 
 if __name__ == "__main__":
     unittest.main()

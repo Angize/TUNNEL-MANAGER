@@ -271,7 +271,7 @@ export function BulkRun({ batch, onRetry }) {
       <div className={'bsum bcard ' + tone} role="status">
         <div className="bsumhd">
           <b className="bsumn">{TF('nb_done_of', { d: t.end, n })}</b>
-          {batch.done ? <span className="bsumtx">{T('nb_finished')}</span> : null}
+          {batch.done && !t.unknown ? <span className="bsumtx">{T('nb_finished')}</span> : null}
           <span className="bchips">
             {[
               ['ok', 'check', t.ok],
@@ -395,7 +395,7 @@ function BulkFab({ batch, hidden, onOpen }) {
   return (
     <button type="button" className={'bfab ' + tone + (visible ? '' : ' out')} inert={!visible} onClick={onOpen}>
       {b.done ? <Icon name={TONE_ICON[tone]} /> : <span className="ispin" />}
-      <span>{b.done ? T('nb_fab_done') : T('nb_fab')}</span>
+      <span>{t.unknown ? T('nb_batch_unknown') : b.done ? T('nb_fab_done') : T('nb_fab')}</span>
       <span className="bfn">
         {t.end}
         <s>/{n}</s>
