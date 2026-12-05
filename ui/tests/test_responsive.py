@@ -351,14 +351,12 @@ class ResponsivePanel(unittest.TestCase):
         self.page.clock.run_for(250)
         expect(pulse).not_to_have_attribute("cx", fixed)
 
-    def test_raw_profiles_and_addresses_submit_one_edited_tunnel(self):
-        self.resize(393, 851)
-        ips = {"1": ["198.51.100.1", "198.51.100.11"], "2": ["192.0.2.2", "192.0.2.12"]}
-        nodes = [dict(id=k, name={"1": "DE01", "2": "SHATEL"}[k], info={"ips": {"eth0": v}}, online=True)
-                 for k, v in ips.items()]
+    def open_raw_editor(self, ips, names, **changes):
+        nodes = [dict(id=k, name=names[k], info={"ips": {"eth0": v}}, online=True) for k, v in ips.items()]
         link = dict(id="raw1", name="core1", tunnel_id=1, type="core", transport="raw", subnet="192.168.1.0/24",
-                    a_node="1", b_node="2", a_name="DE01", b_name="SHATEL", a_ip=ips["1"][0], b_ip=ips["2"][0],
-                    server_side="a", raw_profile="ah", raw_profile_down="esp", a_raw_down_ip=ips["1"][1])
+                    a_node="1", b_node="2", a_name=names["1"], b_name=names["2"], a_ip=ips["1"][0], b_ip=ips["2"][0],
+                    server_side="a", raw_profile="ah", raw_profile_down="esp")
+        link.update(changes)
         self.page.route("**/api/node-names*", lambda r: r.fulfill(json={"nodes": nodes}))
         self.page.route("**/api/fleet?kind=core*", lambda r: r.fulfill(json={"links": [link], "total": 1}))
         posted = []
@@ -373,11 +371,24 @@ class ResponsivePanel(unittest.TestCase):
         card.get_by_role("button", name="ویرایش", exact=True).click()
         editor = self.page.locator(".modal.edit")
         editor.get_by_role("tab", name="تنظیمات").click()
-        up = editor.get_by_role("combobox", name="آپلود به DE01")
-        down = editor.get_by_role("combobox", name="دانلود از DE01")
-        expect(up).to_have_value(ips["1"][0])
-        expect(down).to_have_value(ips["1"][1])
-        editor.get_by_role("combobox", name="دانلود به SHATEL").select_option(ips["2"][1])
+        return editor, posted
+
+    def test_raw_profiles_and_addresses_submit_one_edited_tunnel(self):
+        self.resize(393, 851)
+        ips = {"1": ["198.51.100.1", "198.51.100.11"], "2": ["192.0.2.2", "192.0.2.12"]}
+        editor, posted = self.open_raw_editor(ips, {"1": "DE01", "2": "SHATEL"}, a_raw_down_ip=ips["1"][1])
+        up = editor.get_by_role("button", name="آپلود به DE01", exact=True)
+        down = editor.get_by_role("button", name="دانلود از DE01", exact=True)
+        expect(up).to_have_text(ips["1"][0])
+        expect(down).to_have_text(ips["1"][1])
+        pick = editor.get_by_role("button", name="دانلود به SHATEL", exact=True)
+        pick.click()
+        menu = self.page.get_by_role("dialog", name="دانلود به SHATEL", exact=True)
+        inherited = menu.get_by_role("radio", name="مانند آپلود " + ips["2"][0], exact=True)
+        expect(inherited).to_be_checked()
+        menu.get_by_role("radio", name=ips["2"][1], exact=True).press("Enter")
+        expect(pick).to_be_focused()
+        expect(pick).to_have_text(ips["2"][1])
         editor.get_by_role("button", name="آپلود با gre", exact=True).click()
         editor.get_by_role("button", name="آپلود با ah", exact=True).click()
         editor.locator(".dirsum").scroll_into_view_if_needed()
@@ -389,6 +400,82 @@ class ResponsivePanel(unittest.TestCase):
         self.assertEqual(len(posted), 1)
         self.assertEqual([posted[0][k] for k in ("id", "raw_profile", "raw_profile_down", "a_ip", "a_raw_down_ip", "b_raw_down_ip")],
                          ["raw1", "ah", "esp", ips["1"][0], ips["1"][1], ips["2"][1]])
+
+    def test_raw_address_menu_aligns_fixed_and_selectable_endpoints(self):
+        self.resize(390, 844)
+        ips = {"1": ["192.0.2.201"], "2": ["198.51.100.184", "198.51.100.185"]}
+        editor, posted = self.open_raw_editor(ips, {"1": "DE01", "2": "RESP-01"}, raw_profile="ipcomp",
+                                              raw_profile_down="ipcomp", b_raw_down_ip=ips["2"][1])
+        summary = editor.locator(".dirsum")
+        up = summary.get_by_role("button", name="آپلود از RESP-01")
+        down = summary.get_by_role("button", name="دانلود به RESP-01")
+        folder = os.environ.get("TNL_RAW_SHOTS")
+        for width in (320, 390, 768):
+            self.resize(width, 844)
+            summary.scroll_into_view_if_needed()
+            self.assertTrue(editor.locator(".pgrid").evaluate("""grid => {
+                const bounds = grid.getBoundingClientRect()
+                return [...grid.querySelectorAll(".dirchip")].every(chip => {
+                    const r = chip.getBoundingClientRect()
+                    return r.left >= bounds.left - 1 && r.right <= bounds.right + 1
+                })
+            }"""))
+            self.assertEqual(summary.locator("select").count(), 0)
+            for lane in summary.locator(".dirpick").all():
+                fixed = lane.locator("output")
+                pick = lane.locator(".msbtn")
+                expect(fixed).to_have_text(ips["1"][0])
+                f, p = fixed.bounding_box(), pick.bounding_box()
+                self.assertAlmostEqual(f["width"], p["width"], delta=1)
+                self.assertAlmostEqual(f["height"], p["height"], delta=1)
+                self.assertGreaterEqual(p["height"], 44)
+                if width == 320:
+                    self.assertAlmostEqual(f["x"], p["x"], delta=1)
+                else:
+                    self.assertAlmostEqual(f["y"], p["y"], delta=1)
+            if folder and width in (320, 390):
+                self.page.screenshot(path=str(Path(folder) / f"endpoints-{width}.png"))
+            down.click()
+            menu = self.page.get_by_role("dialog", name="دانلود به RESP-01", exact=True)
+            selected = menu.get_by_role("radio", name=ips["2"][1], exact=True)
+            expect(selected).to_be_checked()
+            expect(selected).to_be_in_viewport()
+            self.assertEqual(selected.locator(".msl").get_attribute("dir"), "ltr")
+            if folder and width == 390:
+                self.page.screenshot(path=str(Path(folder) / "address-list.png"))
+            self.page.keyboard.press("Escape")
+            expect(down).to_be_focused()
+        down.click()
+        self.page.get_by_role("radio", name="مانند آپلود " + ips["2"][0], exact=True).click()
+        up.click()
+        self.page.get_by_role("radio", name=ips["2"][1], exact=True).click()
+        expect(down).to_have_text(ips["2"][1])
+        expect(summary.locator(".down .fldhint")).to_have_text("مانند آپلود")
+        with self.page.expect_request("**/api/edit-link"):
+            editor.locator(".mfoot .primary").click()
+        self.assertEqual((posted[0]["b_ip"], posted[0]["b_raw_down_ip"]), (ips["2"][1], ""))
+
+    def test_removed_raw_address_can_be_replaced_with_the_single_current_address(self):
+        self.resize(390, 844)
+        ips = {"1": ["192.0.2.10"], "2": ["198.51.100.20"]}
+        missing = "192.0.2.19"
+        editor, posted = self.open_raw_editor(ips, {"1": "DE01", "2": "RESP-01"}, a_raw_down_ip=missing)
+        down = editor.get_by_role("button", name="دانلود از DE01", exact=True)
+        expect(down).to_have_text(missing)
+        expect(down).to_have_attribute("aria-invalid", "true")
+        down.click()
+        menu = self.page.get_by_role("dialog", name="دانلود از DE01", exact=True)
+        old = menu.get_by_role("radio", name=missing + " روی نود نیست", exact=True)
+        expect(old).to_be_disabled()
+        expect(old).to_be_checked()
+        option = menu.get_by_role("radio", name="مانند آپلود " + ips["1"][0], exact=True)
+        expect(option).to_be_focused()
+        option.press("Enter")
+        expect(editor.locator(".dirsum .dirpick.has-ips")).to_have_count(0)
+        expect(editor.locator(".dirsum .dirpick")).to_have_count(2)
+        with self.page.expect_request("**/api/edit-link"):
+            editor.locator(".mfoot .primary").click()
+        self.assertEqual(posted[0]["a_raw_down_ip"], "")
 
     def test_core_editor_and_nested_picker_hide_and_pause_the_sky_until_closed(self):
         self.resize(393, 851)

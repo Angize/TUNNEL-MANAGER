@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import Field from '../../../components/Field.jsx'
+import Select from '../../../components/Select.jsx'
+import { ipItems } from '../../../lib/nodes.js'
 import Icon from '../../../components/Icon.jsx'
 import Reveal from '../../../components/Reveal.jsx'
 import { ctbDefault } from './gates.js'
@@ -89,6 +92,32 @@ function DirChip({ dir, on, profile, onPick }) {
   )
 }
 
+function EndpointField({ end, up, from, value, onChange }) {
+  const role = T(from ? 'raw_dir_from' : 'raw_dir_to')
+  const name = [T(up ? 'raw_dir_up' : 'raw_dir_down'), role, end.name].join(' ')
+  const missing = !up && value && !end.ips.includes(value)
+  const editable = end.ips.length > 1 || missing
+  const address = value || end.ip || '—'
+  const items = ipItems(end.ips)
+  if (!up && editable) {
+    items.unshift({ v: '', label: T('raw_same_as_up'), sub: end.ip, selectedLabel: end.ip || '—' })
+  }
+  if (missing) items.push({ v: value, label: value, sub: T('raw_ip_missing'), disabled: true })
+  return (
+    <Field
+      label={<>{role} <bdi>{end.name}</bdi></>}
+      hint={!up && editable && !value ? T('raw_same_as_up') : undefined}
+      error={missing ? T('raw_ip_missing') : undefined}
+    >
+      {editable ? (
+        <Select items={items} value={value || ''} textDir="ltr" aria-label={name} placeholder={name} onChange={onChange} />
+      ) : (
+        <output dir="ltr" aria-label={name}>{address}</output>
+      )}
+    </Field>
+  )
+}
+
 function DirPick({ dir, profile, from, to, form, sides, patch }) {
   const up = dir === 'up'
   const showAddresses = [from, to].some((side) => sides[side].ips.length > 1 || form[side + 'DownIp'])
@@ -108,21 +137,9 @@ function DirPick({ dir, profile, from, to, form, sides, patch }) {
         {[from, to].map((side, i) => {
           const end = sides[side]
           const key = side + (up ? 'Ip' : 'DownIp')
-          const value = up ? end.ip : form[key]
-          const missing = !up && value && !end.ips.includes(value)
-          const label = T(i ? 'raw_dir_to' : 'raw_dir_from') + ' ' + end.name
           return (
-            <label key={side}>
-              <span>{label}</span>
-              {end.ips.length > 1 || missing ? (
-                <select dir="ltr" value={value || ''} aria-label={T(up ? 'raw_dir_up' : 'raw_dir_down') + ' ' + label}
-                  onChange={(event) => patch({ [key]: event.target.value })}>
-                  {!up && <option value="">{end.ip || '—'} · {T('raw_same_as_up')}</option>}
-                  {missing && <option value={value} disabled>{value} · {T('raw_ip_missing')}</option>}
-                  {end.ips.map((ip) => <option key={ip} value={ip}>{ip}</option>)}
-                </select>
-              ) : <bdi>{end.ip || '—'}</bdi>}
-            </label>
+            <EndpointField key={side} end={end} up={up} from={i === 0} value={up ? end.ip : form[key]}
+              onChange={ip => patch({ [key]: ip })} />
           )
         })}
       </div>}

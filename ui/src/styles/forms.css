@@ -537,6 +537,7 @@ textarea:focus {
 
 .dirchips {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
 }
@@ -579,6 +580,7 @@ textarea:focus {
 }
 
 .dirpick {
+  background: var(--dir-bg);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -599,36 +601,56 @@ textarea:focus {
 .dirpick.has-ips {
   flex-direction: column;
   align-items: stretch;
-  border-radius: 12px;
-  padding: 8px 10px;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--dsh);
+  letter-spacing: normal;
 }
 
 .dirpick-ends {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  column-gap: 8px;
+}
+
+.dirpick-ends .fld {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  min-width: 0;
 }
 
 .dirpick-ends label {
+  align-self: end;
+  margin: 4px 2px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.dirpick-ends .msbtn,
+.dirpick-ends output {
+  min-height: 44px;
+  padding: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.dirpick-ends output {
   display: grid;
-  gap: 3px;
-  margin: 0;
-  min-width: 0;
-}
-
-.dirpick-ends select {
-  width: 100%;
-  min-width: 0;
-  min-height: 42px;
-  padding-inline: 5px;
+  align-content: center;
+  text-align: right;
+  overflow-wrap: anywhere;
+  border-radius: 13px;
   border: 1px solid var(--edge);
-  border-radius: 9px;
-  background: var(--card);
+  background: var(--field);
   color: var(--tx);
-  font: inherit;
 }
 
-.dirpick bdi {
+.dirpick-title bdi {
   display: inline-block;
   max-width: 100%;
   overflow: hidden;
@@ -642,12 +664,12 @@ textarea:focus {
 }
 
 .dirpick.up {
-  background: var(--accw);
+  --dir-bg: var(--accw);
   color: var(--acc-tx);
 }
 
 .dirpick.down {
-  background: var(--goldw);
+  --dir-bg: var(--goldw);
   color: var(--gold-tx);
 }
 

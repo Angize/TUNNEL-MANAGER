@@ -65,6 +65,11 @@
   }
 }
 
+.msrow[aria-disabled='true'] {
+  color: var(--sub);
+  cursor: default;
+}
+
 .msrow.sel {
   background: color-mix(in srgb, var(--acc) 12%, transparent);
 }
@@ -227,6 +232,10 @@
 .sspoplist .msl {
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+.sspoplist .msl[dir='ltr'] {
+  text-align: end;
 }
 
 .sspoplist .mssub {
