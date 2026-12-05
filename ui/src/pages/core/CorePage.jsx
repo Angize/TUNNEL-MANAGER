@@ -126,7 +126,7 @@ export default function CorePage({ active }) {
   return (
     <>
 
-      <div className="tbtnrow">
+      <div className="tbtnrow tunnel-actions">
         <button className="primary glass" onClick={() => setEditing({})}>
           <Icon name="addCore" />
           {T('core_add')}

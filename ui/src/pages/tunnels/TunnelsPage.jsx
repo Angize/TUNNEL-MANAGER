@@ -107,7 +107,7 @@ export default function TunnelsPage({ active }) {
   return (
     <>
 
-      <div className="tbtnrow">
+      <div className="tbtnrow tunnel-actions">
         <button className="primary glass" onClick={() => setCreating(true)}>
           <Icon name="addTunnel" />
           {T('add_tunnel')}

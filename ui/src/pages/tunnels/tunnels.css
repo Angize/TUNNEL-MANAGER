@@ -352,14 +352,125 @@
 @media (prefers-reduced-motion: reduce) {
   .card.apend .hname { animation: none }
 }
-.direction-lane {
-  min-inline-size: 0;
-  margin: 12px 0;
-  padding: 12px;
-  border: 1px solid var(--edge);
-  border-radius: 12px;
+
+.tbtnrow.tunnel-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 31rem;
+  gap: clamp(4px, 1vw, 8px);
 }
+
+.tbtnrow.tunnel-actions > button {
+  min-height: 44px;
+  padding: 6px 4px;
+  font-weight: 750;
+  line-height: 1.5;
+}
+
+.tunnel-actions .bulkrun {
+  grid-column: 1 / -1;
+}
+
+.direction-lane,
+.direction-record,
+.direction-bridge {
+  min-inline-size: 0;
+  margin: 14px 0 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  background: var(--card);
+  box-shadow: var(--dsh);
+}
+
 .direction-lane legend {
+  margin-inline-start: -2px;
   padding-inline: 5px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 750;
+  color: var(--acc-tx);
+}
+
+.direction-lane.down legend {
+  color: var(--gold-tx);
+}
+
+.direction-lane legend span,
+.direction-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.direction-modal .ic {
+  flex-shrink: 0;
+}
+
+.direction-lane legend .ic,
+.direction-heading .ic {
+  width: 16px;
+  height: 16px;
+}
+
+.direction-heading {
+  color: var(--tx);
+  font-size: 14px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.direction-heading > .mono {
+  margin-inline-start: auto;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.direction-details {
+  margin: 10px 0;
+  border-block: 1px solid var(--bord);
+  padding-block: 6px;
+}
+
+.direction-details > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+.direction-details dt,
+.direction-empty {
+  color: var(--sub);
+}
+
+.direction-empty {
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.direction-record:first-child {
+  margin-top: 0;
+}
+
+.tbtnrow.direction-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+
+.tbtnrow.direction-buttons > button {
+  padding: 7px 4px;
+  min-height: 44px;
+  line-height: 1.5;
+}
+
+@media (max-width: 380px) {
+  .tbtnrow.tunnel-actions > button {
+    flex-direction: column;
+    gap: 2px;
+  }
 }
