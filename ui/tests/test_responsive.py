@@ -227,6 +227,45 @@ class ResponsivePanel(unittest.TestCase):
         self.page.clock.run_for(250)
         expect(pulse).not_to_have_attribute("cx", fixed)
 
+    def test_raw_profiles_and_addresses_submit_one_edited_tunnel(self):
+        self.resize(393, 851)
+        ips = {"1": ["198.51.100.1", "198.51.100.11"], "2": ["192.0.2.2", "192.0.2.12"]}
+        nodes = [dict(id=k, name={"1": "DE01", "2": "SHATEL"}[k], info={"ips": {"eth0": v}}, online=True)
+                 for k, v in ips.items()]
+        link = dict(id="raw1", name="core1", tunnel_id=1, type="core", transport="raw", subnet="192.168.1.0/24",
+                    a_node="1", b_node="2", a_name="DE01", b_name="SHATEL", a_ip=ips["1"][0], b_ip=ips["2"][0],
+                    server_side="a", raw_profile="ah", raw_profile_down="esp", a_raw_down_ip=ips["1"][1])
+        self.page.route("**/api/node-names*", lambda r: r.fulfill(json={"nodes": nodes}))
+        self.page.route("**/api/fleet?kind=core*", lambda r: r.fulfill(json={"links": [link], "total": 1}))
+        posted = []
+        def capture(route):
+            posted.append(route.request.post_data_json)
+            route.fulfill(json={"ok": True, "act": "test"})
+        self.page.route("**/api/edit-link", capture)
+        self.page.locator(".tabbar button").nth(2).click()
+        self.page.locator(".lseg button").nth(1).click()
+        card = self.page.locator(".lpane:not([inert]) [data-rid='raw1']")
+        card.locator(".chead").click()
+        card.get_by_role("button", name="ویرایش", exact=True).click()
+        editor = self.page.locator(".modal.edit")
+        editor.get_by_role("tab", name="تنظیمات").click()
+        up = editor.get_by_role("combobox", name="آپلود به DE01")
+        down = editor.get_by_role("combobox", name="دانلود از DE01")
+        expect(up).to_have_value(ips["1"][0])
+        expect(down).to_have_value(ips["1"][1])
+        editor.get_by_role("combobox", name="دانلود به SHATEL").select_option(ips["2"][1])
+        editor.get_by_role("button", name="آپلود با gre", exact=True).click()
+        editor.get_by_role("button", name="آپلود با ah", exact=True).click()
+        editor.locator(".dirsum").scroll_into_view_if_needed()
+        self.assertTrue(editor.locator(".dirsum").evaluate("(el) => el.scrollWidth <= el.clientWidth"))
+        if os.environ.get("TNL_RAW_SCREENSHOT"):
+            self.page.screenshot(path=os.environ["TNL_RAW_SCREENSHOT"])
+        with self.page.expect_request("**/api/edit-link"):
+            editor.locator(".mfoot .primary").click()
+        self.assertEqual(len(posted), 1)
+        self.assertEqual([posted[0][k] for k in ("id", "raw_profile", "raw_profile_down", "a_ip", "a_raw_down_ip", "b_raw_down_ip")],
+                         ["raw1", "ah", "esp", ips["1"][0], ips["1"][1], ips["2"][1]])
+
     def test_core_editor_and_nested_picker_hide_and_pause_the_sky_until_closed(self):
         self.resize(393, 851)
         link = {"id": "core10", "name": "core10", "type": "core", "transport": "udp",

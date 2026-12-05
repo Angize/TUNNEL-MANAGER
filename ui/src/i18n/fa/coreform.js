@@ -44,6 +44,8 @@ export default {
   raw_dir_lbl: 'پروفایلِ کپسوله‌سازی (raw) · برای هر جهت یکی را بزن',
   raw_dir_from: 'از',
   raw_dir_to: 'به',
+  raw_ip_missing: 'روی نود نیست',
+  raw_same_as_up: 'مانند آپلود',
   raw_dir_up: 'آپلود',
   raw_dir_down: 'دانلود',
   raw_dir_up_aria: 'آپلود با {p}',

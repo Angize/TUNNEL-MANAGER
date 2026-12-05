@@ -19,6 +19,9 @@ class HashStore:
         self.results = []
         return self
 
+    def zadd(self, key, scores):
+        self.rows.setdefault(key, {}).update(scores)
+
     def hset(self, key, field, value):
         self.rows.setdefault(key, {})[field] = value
 

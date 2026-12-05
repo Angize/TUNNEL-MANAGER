@@ -89,29 +89,50 @@ function DirChip({ dir, on, profile, onPick }) {
   )
 }
 
-function DirPick({ dir, profile, from, to }) {
+function DirPick({ dir, profile, from, to, form, sides, patch }) {
   const up = dir === 'up'
+  const showAddresses = [from, to].some((side) => sides[side].ips.length > 1 || form[side + 'DownIp'])
+  const editable = !form.rot.on && !form.EdgeOn && showAddresses
   return (
-    <span className={'dirpick ' + dir}>
-      <Icon name={up ? 'upload' : 'download'} />
-      <span>
-        {T(up ? 'raw_dir_up' : 'raw_dir_down')} <b>{profile.toUpperCase()}</b>
-        {from && to ? (
-          <>
-            {' · ' + T('raw_dir_from') + ' '}
-            <bdi>{from}</bdi>
-            {' ' + T('raw_dir_to') + ' '}
-            <bdi>{to}</bdi>
-          </>
-        ) : null}
+    <div className={'dirpick ' + dir + (editable ? ' has-ips' : '')}>
+      <span className="dirpick-title">
+        <Icon name={up ? 'upload' : 'download'} />
+        <span>
+          {T(up ? 'raw_dir_up' : 'raw_dir_down')} <b>{profile.toUpperCase()}</b>
+          {!editable && sides[from].name && sides[to].name ? (
+            <> · {T('raw_dir_from')} <bdi>{sides[from].name}</bdi> {T('raw_dir_to')} <bdi>{sides[to].name}</bdi></>
+          ) : null}
+        </span>
       </span>
-    </span>
+      {editable && <div className="dirpick-ends">
+        {[from, to].map((side, i) => {
+          const end = sides[side]
+          const key = side + (up ? 'Ip' : 'DownIp')
+          const value = up ? end.ip : form[key]
+          const missing = !up && value && !end.ips.includes(value)
+          const label = T(i ? 'raw_dir_to' : 'raw_dir_from') + ' ' + end.name
+          return (
+            <label key={side}>
+              <span>{label}</span>
+              {end.ips.length > 1 || missing ? (
+                <select dir="ltr" value={value || ''} aria-label={T(up ? 'raw_dir_up' : 'raw_dir_down') + ' ' + label}
+                  onChange={(event) => patch({ [key]: event.target.value })}>
+                  {!up && <option value="">{end.ip || '—'} · {T('raw_same_as_up')}</option>}
+                  {missing && <option value={value} disabled>{value} · {T('raw_ip_missing')}</option>}
+                  {end.ips.map((ip) => <option key={ip} value={ip}>{ip}</option>)}
+                </select>
+              ) : <bdi>{end.ip || '—'}</bdi>}
+            </label>
+          )
+        })}
+      </div>}
+    </div>
   )
 }
 
 export default function RawDirGrid({ form, cfg, sides, patch }) {
-  const client = sides[form.Srv === 'a' ? 'b' : 'a'].name
-  const server = sides[form.Srv === 'a' ? 'a' : 'b'].name
+  const server = form.Srv
+  const client = server === 'a' ? 'b' : 'a'
 
   const pick = (key, current, value) => {
     if (value === current) return
@@ -148,8 +169,8 @@ export default function RawDirGrid({ form, cfg, sides, patch }) {
         })}
       </div>
       <div className="dirsum">
-        <DirPick dir="up" profile={form.RawProfile} from={client} to={server} />
-        <DirPick dir="down" profile={form.RawProfileDown} from={server} to={client} />
+        <DirPick form={form} sides={sides} patch={patch} dir="up" profile={form.RawProfile} from={client} to={server} />
+        <DirPick form={form} sides={sides} patch={patch} dir="down" profile={form.RawProfileDown} from={server} to={client} />
       </div>
       <Reveal show={form.RawProfile === 'gre' || form.RawProfileDown === 'gre'}>
         <div className="greptype">

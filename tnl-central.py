@@ -2984,7 +2984,8 @@ def norm_subnet(ttype, tid, provided, base=None):
 
 _ROTATION_KEYS = ("ip_rotate", "a_ip_pool", "b_ip_pool", "rotate_secs")
 
-_END_KEYS = ("a_workers", "b_workers", "ws_port_roll")
+_RAW_DOWN_IPS = ("a_raw_down_ip", "b_raw_down_ip")
+_END_KEYS = _RAW_DOWN_IPS + ("a_workers", "b_workers", "ws_port_roll")
 
 _LINK_EXTRA_KEYS = ("port", "psk", "cipher", "transport", "obfs", "cover", "cover_sni", "raw_profile",
                     "raw_profile_down", "raw_gre_ptype", "raw_gre_ptype_down",
@@ -2998,7 +2999,7 @@ _LINK_EXTRA_KEYS = ("port", "psk", "cipher", "transport", "obfs", "cover", "cove
                     "ws_edge_ips", "ws_edge_ip_groups", "ws_edge_snis", "ws_pool_auto",
                     "ws_rotate_secs", "ws_port_roll", "gso",
                     "self_ech", "ech_public", "self_ech_mat", "edges", "edge_rotate",
-                    "fake_desync", "fake_ttl", "fake_count", "fake_mode") + _ROTATION_KEYS
+                    "fake_desync", "fake_ttl", "fake_count", "fake_mode") + _ROTATION_KEYS + _RAW_DOWN_IPS
 
 
 _PANEL_ONLY_KEYS = ("ech_proxy", "ech_proxy_id", "ech", "ws_pool", "ws_pool_auto",
@@ -3150,7 +3151,16 @@ def _edge_bodies(src, a_body, b_body):
                 body["peer_src_ips"] = ips
 
 
+def _raw_down_available(link, a_ips, b_ips):
+    return all(not link.get(key) or link[key] in ips for key, ips in zip(_RAW_DOWN_IPS, (a_ips, b_ips)))
+
+
 def _core_end_bodies(src, a_body, b_body):
+    if any(src.get(k) for k in _RAW_DOWN_IPS):
+        a = src.get("a_raw_down_ip") or a_body["self_ip"]
+        b = src.get("b_raw_down_ip") or b_body["self_ip"]
+        a_body.update(raw_down_local=a, raw_down_peer=b)
+        b_body.update(raw_down_local=b, raw_down_peer=a)
     for body, key in ((a_body, "a_workers"), (b_body, "b_workers")):
         n = int(src.get(key) or 1)
         if n > 1:
@@ -6067,7 +6077,7 @@ def _link_haystack(L, nodes):
     for ip in _overlay_ips(L):
         yield ip
     for s in ("a", "b"):
-        for f in [L.get(s + "_ip"), nodes.get(L.get(s + "_node"), {}).get("host"),
+        for f in [L.get(s + "_ip"), L.get(s + "_raw_down_ip"), nodes.get(L.get(s + "_node"), {}).get("host"),
                   *(L.get(s + "_ip_pool") or [])]:
             if f:
                 yield str(f).lower()
@@ -6881,6 +6891,12 @@ def _edge_ends(L, side):
 
 
 def _edge_keys(L):
+    if any(L.get(k) for k in _RAW_DOWN_IPS):
+        srv, cli = ("a", "b") if _srv_is_a(L) else ("b", "a")
+        up, down = _edge_wires(L)
+        return [(L[srv + "_ip"], L[cli + "_ip"], *up, "direct"),
+                (L.get(cli + "_raw_down_ip") or L[cli + "_ip"],
+                 L.get(srv + "_raw_down_ip") or L[srv + "_ip"], *down, "direct")]
     if not L.get("edges"):
         a, b = _edge_ends(L, "a"), _edge_ends(L, "b")
         clis, srvs = (b, a) if _srv_is_a(L) else (a, b)
@@ -7230,7 +7246,7 @@ def _shape_consumes(key, transport, profile, srand, moving, dsmode, down):
         return transport == "raw" and profile in PORTED_RAW_PROFILES
     if key == "raw_proto":
         return transport == "raw" and "bare" in pair
-    if key in ("raw_profile", "raw_profile_down"):
+    if key in ("raw_profile", "raw_profile_down") or key in _RAW_DOWN_IPS:
         return transport == "raw"
     if key == "raw_gre_ptype":
         return transport == "raw" and profile == "gre"
@@ -7493,6 +7509,17 @@ def _core_extra(d, cur, a_ip, b_ip, a_ips, b_ips, new=False, ech_later=False):
             ce["a_ip_pool"], ce["b_ip_pool"] = ap, bp
             ce["rotate_secs"] = _rotate_secs(_rotate_default(d, cur, "rotate_secs"),
                                              86400, tx("فاصلهٔ چرخش", "rotation interval"))
+    if transport == "raw":
+        for key, base, ips in zip(_RAW_DOWN_IPS, (a_ip, b_ip), (a_ips, b_ips)):
+            ip = d.get(key, cur.get(key)) or ""
+            if ip and ip != base:
+                if not isinstance(ip, str) or not is_ipv4(ip) or ip not in ips:
+                    raise Bad("bad_raw_down_ip", "آی‌پی دانلود روی نود انتخاب‌شده پیدا نشد.")
+                if ce.get("edges") or ce.get("ip_rotate"):
+                    raise Bad("raw_down_fixed", "برای انتخاب آی‌پی ثابت هر جهت، چرخش آی‌پی و مسیر لبه را خاموش کن.")
+                ce[key] = ip
+        if (ce.get("a_raw_down_ip") or a_ip) == (ce.get("b_raw_down_ip") or b_ip):
+            raise Bad("bad_raw_down_ip", "مبدأ و مقصد دانلود باید دو آی‌پی متفاوت باشند.")
     server_side = d.get("server_side") if d.get("server_side") in ("a", "b") else (cur.get("server_side") or "a")
     return ce, server_side
 
@@ -7979,6 +8006,9 @@ def _transfer_one(lid, source, dest, identity, clean, h):
     target_ips = ips[index]
     ip = _pick_ip("", target["host"], target_ips)
     changes = {side + "_node": dest, side + "_name": target["name"], side + "_ip": ip}
+    down_key = side + "_raw_down_ip"
+    if old.get(down_key) and old[down_key] not in target_ips:
+        raise Bad("transfer_raw_down_ip", "آی‌پی دانلود این تونل روی نود مقصد نیست. پیش از انتقال، آی‌پی دانلود این سمت را روی آی‌پی رفت بگذار.")
     if old.get("ip_rotate") and old.get(side + "_ip_pool"):
         changes[side + "_ip_pool"] = _pool_with(ip, old.get(side + "_ip_pool"), target_ips)
     link = dict(old, **changes)
@@ -8651,6 +8681,8 @@ def _rebuild_link_impl(d, h):
     edge_want = {e["node"]: _edge_target(e, L["transport"], srv_ip, cli_ip, L.get("port")) for e in L.get("edges") or []}
     _guard_edge_wires(dict(src, a_ip=a_ip, b_ip=b_ip, edges=[dict(e, **edge_want[e["node"]]) for e in L.get("edges") or []]),
                       L["id"], h["key"])
+    if not _raw_down_available(L, a_ips, b_ips):
+        raise Bad("bad_raw_down_ip", "آی‌پی دانلود روی نود انتخاب‌شده پیدا نشد.")
     extra = _tunnel_extra(L)
     a_body, b_body = _stored_bodies(A, B, dict(src, a_ip=a_ip, b_ip=b_ip), extra, a_ips, b_ips)
     act_step(h, tx("برچیدنِ هر دو سر", "removing both ends"), 1, REBUILD_STEPS)
@@ -8858,6 +8890,9 @@ def _reconcile_once():
         a_ips = _flat_ips(pa)
         b_ips = _flat_ips(pb)
         if not a_ips or not b_ips:
+            continue
+        if not _raw_down_available(L, a_ips, b_ips):
+            _set_drift(L["id"], True)
             continue
         a_ok, b_ok = L.get("a_ip") in a_ips, L.get("b_ip") in b_ips
         if a_ok and b_ok and _edge_current(L):
@@ -10071,7 +10106,7 @@ def _direction_path(link):
              (e.get("ips") or [(get_node(e["node"]) or {}).get("host", "")])]
     targets = edges or list(link.get("ws_edge_ips") or [])
     edge = targets[0] if len(targets) == 1 else link.get("edge_ip", "")
-    fixed = (not link.get("ip_rotate") and len(targets) <= 1
+    fixed = (not any(link.get(k) for k in _RAW_DOWN_IPS) and not link.get("ip_rotate") and len(targets) <= 1
              and (not (edge or targets) or is_ipv4(edge.split(":")[0])))
     fields = {k: link[k] for k in ("id", "name", "a_node", "b_node", "a_ip", "b_ip")}
     fields.update(a_carrier=a_carrier, b_carrier=b_carrier, edge=edge, fixed=fixed)
@@ -10552,7 +10587,7 @@ def _node_ip_tags(nid):
                 continue
             ent = {"node": L.get(theirs) or "", "type": L.get("type") or "", "name": L.get("name") or ""}
             side = "a_ip" if mine == "a_node" else "b_ip"
-            for ip in ([L.get(side)] + (list(L.get(pool) or []) if L.get("ip_rotate") else [])):
+            for ip in ([L.get(side), L.get(side[0] + "_raw_down_ip")] + (list(L.get(pool) or []) if L.get("ip_rotate") else [])):
                 if ip and not any(e["name"] == ent["name"] for e in peers.setdefault(ip, [])):
                     peers[ip].append(ent)
         for e in L.get("edges") or []:

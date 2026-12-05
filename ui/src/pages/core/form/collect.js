@@ -122,6 +122,9 @@ export function collectCarrier(form, cfg, owners, body) {
   if (form.EdgeOn) body.edge_rotate = form.edgeRotate
 
   if (form.Tr === 'raw') {
+    for (const side of ['a', 'b']) {
+      body[side + '_raw_down_ip'] = form.rot.on || form.EdgeOn ? '' : form[side + 'DownIp']
+    }
     body.raw_profile = form.RawProfile
     body.raw_profile_down = form.RawProfileDown !== form.RawProfile ? form.RawProfileDown : ''
     const upGre = form.RawProfile === 'gre'
