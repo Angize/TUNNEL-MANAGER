@@ -352,3 +352,14 @@
 @media (prefers-reduced-motion: reduce) {
   .card.apend .hname { animation: none }
 }
+.direction-lane {
+  min-inline-size: 0;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.direction-lane legend {
+  padding-inline: 5px;
+  font-weight: 700;
+}

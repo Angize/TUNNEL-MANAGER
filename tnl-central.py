@@ -476,8 +476,8 @@ _NODES = _Coll("nodes", tx("نودها", "nodes"))
 _LINKS = _Coll("links", tx("تونل‌ها", "tunnels"))
 _PROXIES = _Coll("proxies", tx("پروکسی‌ها", "proxies"))
 _COLLS = {c.name: c for c in (_NODES, _LINKS, _PROXIES)}
-_GROUPS = ("nodes", "links", "proxies", "settings", "pending", "moved", "pforder", "cdn", "cdn_hosts")
-_HASHES = ("cdn", "cdn_hosts")
+_HASHES = ("cdn", "cdn_hosts", "directional")
+_GROUPS = ("nodes", "links", "proxies", "settings", "pending", "moved", "pforder", *_HASHES)
 K_PFORDER = "tnl:portfw:order"
 
 
@@ -490,6 +490,7 @@ class _Mirror:
         self.pforder = ()
         self.cdn = {}
         self.cdn_hosts = {}
+        self.directional = {}
         self.bad = frozenset()
 
 
@@ -552,7 +553,7 @@ def _store_read(r, groups):
         elif g == "pforder":
             out[g] = _json_field(K_PFORDER, "", next(res) or "[]", list)
         else:
-            want = {"pending": list, "moved": dict, "cdn": dict, "cdn_hosts": dict}.get(g)
+            want = dict if g in _HASHES or g == "moved" else list if g == "pending" else None
             out[g] = {k: _json_field("tnl:" + g, k, v, want) for k, v in next(res).items()}
     return out
 
@@ -642,6 +643,8 @@ class _Tx:
         self.ops = []
 
     def put(self, c, rec):
+        if c is _LINKS and _M.directional and rec.get("subnet") != c.snap.by_id.get(rec["id"], {}).get("subnet"):
+            _guard_direction_subnet(ipaddress.ip_network(rec["subnet"], strict=False))
         self.ops.append(("put", c.name, rec["id"], _enc(rec)))
 
     def drop(self, c, rid):
@@ -667,6 +670,9 @@ class _Tx:
 
     def cdn_host(self, host, val):
         self.ops.append(("cdn_hosts", host, val))
+
+    def directional(self, rid, val):
+        self.ops.append(("directional", rid, val))
 
     def raw(self, fn):
         self.ops.append(("raw", fn))
@@ -1616,7 +1622,7 @@ NODE_WIRE = {
     "portcheck": "pc", "speedtest": "sd", "edge-status": "es", "peer-status": "ps", "peer-select": "pl",
     "pool-select": "qs", "retest-now": "rt", "ech-update": "eu",
     "core-put": "cp", "core-apply": "ca", "set-update-key": "sk", "kernel-tune": "kt", "link-enable": "le",
-    "core-restart": "cr", "front": "fr",
+    "core-restart": "cr", "front": "fr", "directional": "dr",
 }
 
 
@@ -2184,6 +2190,8 @@ def _poll_node(n):
                         "marks": _marks(old.get("marks") or {}, ping, lst, ping_at, list_at)}
     if ping.get("ok"):
         _pending_drain(n)
+        if lst.get("configs") is not None and (_M.directional or lst.get("directional")):
+            _sync_directional(n, lst)
 
 
 def _refresh_cache(nids):
@@ -10051,6 +10059,193 @@ def _pf_body(d, listen_port, dst_port, dst_ips, rotate, interval_min):
     return body
 
 
+def _direction_path(link):
+    family = (link.get("cdn_carrier") or link.get("transport")) if link["type"] == "core" else link["type"]
+    a_carrier = b_carrier = family.upper()
+    if family == "raw":
+        def raw_label(profile):
+            return "RAW · " + profile.upper() + (" " + str(link["raw_proto"]) if profile == "bare" and link.get("raw_proto") else "")
+        up, down = map(raw_label, _raw_pair_of({}, link))
+        a_carrier, b_carrier = (down, up) if _srv_is_a(link) else (up, down)
+    edges = [ip for e in link.get("edges") or [] for ip in
+             (e.get("ips") or [(get_node(e["node"]) or {}).get("host", "")])]
+    targets = edges or list(link.get("ws_edge_ips") or [])
+    edge = targets[0] if len(targets) == 1 else link.get("edge_ip", "")
+    fixed = (not link.get("ip_rotate") and len(targets) <= 1
+             and (not (edge or targets) or is_ipv4(edge.split(":")[0])))
+    fields = {k: link[k] for k in ("id", "name", "a_node", "b_node", "a_ip", "b_ip")}
+    fields.update(a_carrier=a_carrier, b_carrier=b_carrier, edge=edge, fixed=fixed)
+    fields["pin"] = hashlib.sha256(_enc(fields).encode()).hexdigest()[:24]
+    return fields
+
+
+def _direction_plan(row, links):
+    ingress = row["ingress"]
+    def leg(key, start):
+        link = links.get(row.get(key))
+        if not link or start not in (link["a_node"], link["b_node"]):
+            raise Bad("direction_path", "مسیر انتخاب‌شده به این نود وصل نیست. تونل و دو سر آن را بررسی کنید.")
+        path = _direction_path(link)
+        if not path["fixed"]:
+            raise Bad("direction_pool", "این تونل بین چند آی‌پی جابه‌جا می‌شود. برای تعیین آی‌پی هر جهت، یک تونل با آدرس ثابت انتخاب کنید.")
+        if row["pins"].get(key) != path["pin"]:
+            raise Bad("direction_pin", "کریر، نود یا آی‌پی تونل عضو تغییر کرده است. مسیر را بررسی و دوباره ثبت کنید.")
+        is_a = start == link["a_node"]
+        end = link["b_node" if is_a else "a_node"]
+        net = ipaddress.ip_network(link["subnet"], strict=False)
+        def port(at_a):
+            host = overlay_host(link["type"], link.get("server_side"), at_a)
+            bind = link["a_ip" if at_a else "b_ip"]
+            peer = path["edge"] if link.get("edges") else link["b_ip" if at_a else "a_ip"]
+            return {"lane": key, "dev": link["name"], "local": str(net[host]), "remote": str(net[3 - host]),
+                    "outer": [bind, peer]}
+        return end, port(is_a), port(not is_a)
+    exit_node, up_tx, up_rx = leg("up", ingress)
+    relay, down_rx, down_tx = leg("down", ingress)
+    def plan(role, rx, tx):
+        return {"role": role, "rx": rx, "tx": tx, "subnet": row["subnet"], "mtu": row["mtu"]}
+    ends = {ingress: plan("entry", down_rx, up_tx)}
+    if exit_node == relay:
+        if row.get("via"):
+            raise Bad("direction_via", "وقتی دو مسیر به یک نود می‌رسند، رابط بین نودهای خارجی لازم نیست.")
+        ends[exit_node] = plan("exit", up_rx, down_tx)
+    else:
+        target, via_tx, via_rx = leg("via", exit_node)
+        if target != relay:
+            raise Bad("direction_via", "تونل رابط باید دو نود خارجی انتخاب‌شده را به هم وصل کند.")
+        ends[exit_node] = plan("exit", up_rx, via_tx)
+        ends[relay] = plan("relay", via_rx, down_tx)
+    return ends
+
+
+def _direction_network(value):
+    try:
+        net = ipaddress.IPv4Network(str(value))
+        if net.prefixlen == 30 and any(net.subnet_of(ipaddress.IPv4Network(v)) for v in
+                                       ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+            return net
+    except ValueError:
+        pass
+    raise Bad("direction_subnet", "یک شبکهٔ خصوصی آزاد با پیشوند ۳۰ وارد کنید.")
+
+
+def _direction_free(occupied):
+    pool = ipaddress.IPv4Network("10.240.0.0/16")
+    candidate = int(pool.network_address)
+    for net in sorted((n for n in occupied if n.version == 4 and n.overlaps(pool)), key=lambda n: int(n.network_address)):
+        if int(net.network_address) > candidate + 3:
+            break
+        candidate = max(candidate, (int(net.broadcast_address) + 4) & ~3)
+    if candidate + 3 > int(pool.broadcast_address):
+        raise Bad("direction_subnet", "بازهٔ خودکار پر شده است. یک شبکهٔ خصوصی آزاد وارد کنید.")
+    return ipaddress.IPv4Network((candidate, 30))
+
+
+def _direction_view(row, links, drift):
+    if any(row.get(k) in drift for k in ("up", "down", "via")):
+        return {}, "آی‌پی فعال یکی از تونل‌ها با آی‌پی ثبت‌شده فرق دارد. ابتدا تونل عضو را بررسی کنید."
+    try:
+        ends = _direction_plan(row, links)
+    except Bad as e:
+        return {}, str(e)
+    if any(not links[row[k]].get("enabled", True) for k in ("up", "down", "via") if row.get(k)):
+        return {}, "یکی از تونل‌های این مسیر خاموش است."
+    return ends, ""
+
+
+_direction_cache = (None, None, None, frozenset(), {}, {})
+_direction_cache_lock = threading.Lock()
+
+
+def _direction_index():
+    global _direction_cache
+    with _direction_cache_lock:
+        links, routes = _LINKS.snap.by_id, _M.directional
+        with _drift_lock:
+            drift = frozenset(_drift)
+        nodes = _NODES.snap
+        old_links, old_routes, old_nodes, old_drift, by_node, views = _direction_cache
+        if links is not old_links or routes is not old_routes or nodes is not old_nodes or drift != old_drift:
+            by_node, views = {}, {}
+            for rid, row in routes.items():
+                ends, error = _direction_view(row, links, drift)
+                views[rid] = (ends, error)
+                for nid, plan in ends.items():
+                    by_node.setdefault(nid, {})[rid] = plan
+            _direction_cache = (links, routes, nodes, drift, by_node, views)
+        return links, routes, by_node, views
+
+
+def _sync_directional(node, snapshot):
+    desired = _direction_index()[2].get(node["id"], {})
+    previous = snapshot.get("directional") or {}
+    if desired != previous:
+        node_call(node, "directional", "POST", {"routes": desired, "previous": previous}, timeout=NODE_OP_TIMEOUT)
+
+
+def api_directional(d):
+    _store_ready()
+    links, routes, _, views = _direction_index()
+    paths = [_direction_path(link) for link in links.values()]
+    rows = []
+    for rid, row in routes.items():
+        ends, error = views[rid]
+        pending = []
+        failures = []
+        for nid, expected in ends.items():
+            snapshot = _cached_list(nid)
+            if (snapshot.get("directional") or {}).get(rid) != expected:
+                pending.append(nid)
+            elif reason := (snapshot.get("direction_errors") or {}).get(rid):
+                failures.append({"node": nid, "reason": {
+                    "member_missing": "رابط یا آی‌پی داخلی تونل عضو در دسترس نیست",
+                    "member_changed": "آی‌پی فعال تونل عضو با انتخاب ثبت‌شده فرق دارد",
+                    "member_mtu": "اندازهٔ بسته برای تونل عضو بزرگ است",
+                    "device_busy": "نام رابط این مسیر روی نود اشغال است",
+                    "subnet_busy": "شبکهٔ داخلی با آدرس یا مسیر موجود روی نود هم‌پوشانی دارد"
+                }.get(reason, "کرنل نود نتوانست مسیر را اعمال کند")})
+        rows.append(dict(row, id=rid, error=error, pending=pending, failures=failures))
+    return {"ok": True, "routes": rows, "paths": paths,
+            "nodes": [{"id": n["id"], "name": n["name"]} for n in load_nodes()]}
+
+
+def api_directional_set(d):
+    _store_ready()
+    rid = str(d.get("id", ""))
+    if not re.fullmatch("[0-9a-f]{12}", rid):
+        raise Bad("direction_id", "شناسهٔ مسیر معتبر نیست.")
+    with _reg_lock:
+        old = _M.directional.get(rid)
+        if d.get("delete") is True:
+            row = None
+        else:
+            links = _LINKS.snap.by_id
+            occupied = [ipaddress.ip_network(l["subnet"], strict=False) for l in links.values()]
+            occupied.extend(_direction_network(x["subnet"]) for key, x in _M.directional.items() if key != rid)
+            subnet = d.get("subnet") or (old or {}).get("subnet")
+            net = _direction_network(subnet) if subnet else _direction_free(occupied)
+            mtu = _int_in(d.get("mtu", 1180), 576, 9000, Bad("direction_mtu", "اندازهٔ بسته باید بین ۵۷۶ و ۹۰۰۰ باشد."))
+            row = {k: str(d.get(k) or "") for k in ("ingress", "up", "down", "via")}
+            supplied = d.get("pins")
+            if not isinstance(supplied, dict):
+                raise Bad("direction_pin", "انتخاب مسیرهای آپلود و دانلود را بررسی کنید.")
+            row["pins"] = {k: str(supplied.get(k, "")) for k in ("up", "down", "via") if row[k]}
+            row.update(subnet=str(net), mtu=mtu)
+            _direction_plan(row, links)
+            if any(other.version == 4 and net.overlaps(other) for other in occupied):
+                raise Bad("direction_overlap", "این شبکهٔ داخلی با یکی از تونل‌ها یا مسیرهای ثبت‌شده هم‌پوشانی دارد.")
+        current = {k: v for k, v in old.items() if k != "revision"} if old else None
+        if current == row:
+            return {"ok": True}
+        if (old or {}).get("revision", "") != d.get("revision", ""):
+            raise Bad("direction_stale", "مسیر هم‌زمان تغییر کرده است. فهرست را تازه کنید.")
+        if row is not None:
+            row["revision"] = secrets.token_hex(8)
+        with store_tx() as t:
+            t.directional(rid, row)
+    return {"ok": True}
+
+
 def api_portfw(d):
     _require(d, ["node", "listen_port", "dst_port", "dst_ips"])
     n = get_node(d["node"])
@@ -10294,12 +10489,18 @@ def _guard_addr_on_another_iface(pa, pb, A, B, subnet, skip_ifaces):
                               node["name"], addr, iface, subnet)
 
 
+def _guard_direction_subnet(want):
+    if want.version == 4 and any(want.overlaps(_direction_network(row["subnet"])) for row in _M.directional.values()):
+        raise Bad("direction_overlap", "این شبکهٔ داخلی با یک مسیر جهت‌دار هم‌پوشانی دارد.")
+
+
 def _guard_subnet_overlap(A, B, subnet, exclude_id=None):
     try:
         want = ipaddress.ip_network(subnet, strict=False)
     except ValueError:
         return
     nodes = {A["id"], B["id"]}
+    _guard_direction_subnet(want)
     for L in load_links():
         if exclude_id is not None and L.get("id") == exclude_id:
             continue
@@ -13152,6 +13353,7 @@ def api_ui_config(d):
 
 
 API = {
+    "directional": api_directional, "directional-set": api_directional_set,
     "transfer-prepare": api_transfer_prepare, "transfer-run": api_transfer_run,
     "nodes": api_nodes, "node-names": api_node_names, "summary": api_summary, "next-port": api_next_port,
     "settings": api_settings, "settings-set": api_settings_set, "readiness": api_readiness,
@@ -13190,7 +13392,7 @@ API = {
     "cdn-check": api_cdn_check, "cdn-notes": api_cdn_notes, "cdn-ports": api_cdn_ports, "cdn-make": api_cdn_make, "cdn-drop": api_cdn_drop, "cdn-sync": api_cdn_sync,
     "cdn-edge": api_cdn_edge,
 }
-MUTATIONS = {"transfer-prepare", "transfer-run", "proxy-add", "proxy-edit", "proxy-del", "proxy-test", "push-cancel", "push-pause", "node-add", "node-install", "node-install-batch", "install-batch-stop", "install-batch-retry", "install-forget-key", "node-edit", "node-del", "node-toggle", "node-kernel-tune", "node-adopt-ip", "create-tunnel", "edit-link", "rebuild-link", "restart-link",
+MUTATIONS = {"directional-set", "transfer-prepare", "transfer-run", "proxy-add", "proxy-edit", "proxy-del", "proxy-test", "push-cancel", "push-pause", "node-add", "node-install", "node-install-batch", "install-batch-stop", "install-batch-retry", "install-forget-key", "node-edit", "node-del", "node-toggle", "node-kernel-tune", "node-adopt-ip", "create-tunnel", "edit-link", "rebuild-link", "restart-link",
              "link-speed", "check-link", "node-test", "node-ips", "link-rebuild-info",
              "delete-link", "link-toggle", "stray-del", "edge-status", "pool-retest-now", "pool-select",
              "peer-status", "peer-retest-now", "peer-select",

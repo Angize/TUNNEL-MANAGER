@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../../components/Icon.jsx'
+import DirectionButton from './DirectionButton.jsx'
 import Toolbar from '../../components/Toolbar.jsx'
 import PendingCard from '../../components/PendingCard.jsx'
 import LoadBar from '../../components/LoadBar.jsx'
@@ -111,6 +112,7 @@ export default function TunnelsPage({ active }) {
           <Icon name="addTunnel" />
           {T('add_tunnel')}
         </button>
+        {active && <DirectionButton />}
         <BulkButton bulk={bulk} />
       </div>
 
