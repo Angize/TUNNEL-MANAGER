@@ -73,6 +73,54 @@ class ResponsivePanel(unittest.TestCase):
     def resize(self, width, height):
         self.page.set_viewport_size({"width": width, "height": height})
 
+    def test_directional_carrier_ip_and_transit_are_submitted_from_the_form(self):
+        self.resize(390, 844)
+        nodes = [{"id": n, "name": label} for n, label in (("i", "ایران"), ("a", "خارج یک"), ("b", "خارج دو"))]
+        def link(rid, a, b, ip, kind):
+            return dict(id=rid, name=rid, a_node=a, b_node=b, a_ip="192.0.2.1", b_ip=ip, fixed=True, pin=rid,
+                        a_carrier="RAW · GRE" if kind == "gre" else kind.upper(), b_carrier=kind.upper())
+        paths = [link("core1", "i", "a", "192.0.2.2", "gre"), link("core2", "i", "a", "192.0.2.3", "tcp"),
+                 link("core3", "i", "b", "192.0.2.4", "tcp"), link("core4", "a", "b", "192.0.2.4", "udp")]
+        rows, submitted = [], []
+        self.page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=rows, nodes=nodes, paths=paths)))
+        def save(route):
+            row = route.request.post_data_json
+            submitted.append(row)
+            rows[:] = [dict(row, revision="rev", pending=[], failures=[], error="")]
+            route.fulfill(json={"ok": True})
+        self.page.route("**/api/directional-set", save)
+        self.page.locator(".tabbar button").nth(2).click()
+        self.page.get_by_role("button", name="مسیر جهت‌دار", exact=True).filter(visible=True).click()
+        self.page.get_by_role("button", name="مسیر جدید").click()
+        def pick(scope, label, name):
+            scope.get_by_label(label, exact=True).click()
+            self.page.get_by_role("radio", name=name, exact=True).click()
+        pick(self.page, "نود ورودی ایران", "ایران")
+        up, down = self.page.locator("fieldset.direction-lane").all()
+        pick(up, "نود خارجی", "خارج یک")
+        pick(down, "نود خارجی", "خارج دو")
+        self.page.get_by_label("شبکهٔ داخلی مسیر").fill("10.242.4.0/30")
+        expect(self.page.get_by_label("تونل بین دو نود خارجی")).to_contain_text("core4")
+        self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+        if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
+            self.page.screenshot(path=str(Path(folder) / "direction-mobile.png"))
+        self.page.get_by_role("button", name="ثبت مسیر").click()
+        expect(self.page.get_by_text("روی نودها اعمال شد")).to_be_visible()
+        self.assertEqual([submitted[0][k] for k in ("ingress", "up", "down", "via")], ["i", "core1", "core3", "core4"])
+        self.assertEqual(submitted[0]["pins"], {"up": "core1", "down": "core3", "via": "core4"})
+        self.page.get_by_role("button", name="ویرایش", exact=True).filter(visible=True).click()
+        pick(down, "نود خارجی", "خارج یک")
+        pick(down, "کریر", "TCP")
+        expect(down.get_by_label("آی‌پی خارجی و تونل")).to_contain_text("192.0.2.3")
+        self.assertEqual(self.page.get_by_label("تونل بین دو نود خارجی").count(), 0)
+        self.resize(1280, 850)
+        if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
+            self.page.screenshot(path=str(Path(folder) / "direction-desktop.png"))
+        self.page.get_by_role("button", name="ثبت مسیر").click()
+        expect(self.page.get_by_text("روی نودها اعمال شد")).to_be_visible()
+        self.assertEqual([submitted[1][k] for k in ("ingress", "up", "down", "via", "revision")],
+                         ["i", "core1", "core2", "", "rev"])
+
     def test_tab_highlight_follows_the_button_when_scrollbars_or_labels_change_width(self):
         nodes = [{**self.data["nodes"]["nodes"][0], "id": str(i)} for i in range(88)]
         with self.runtime.chromium.launch(executable_path=os.environ.get("TNL_TEST_CHROMIUM"),

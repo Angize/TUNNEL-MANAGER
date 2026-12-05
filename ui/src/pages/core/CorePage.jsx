@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../../components/Icon.jsx'
+import DirectionButton from '../tunnels/DirectionButton.jsx'
 import Toolbar from '../../components/Toolbar.jsx'
 import PendingCard from '../../components/PendingCard.jsx'
 import LoadBar from '../../components/LoadBar.jsx'
@@ -130,6 +131,7 @@ export default function CorePage({ active }) {
           <Icon name="addCore" />
           {T('core_add')}
         </button>
+        {active && <DirectionButton />}
         <BulkButton bulk={bulk} />
       </div>
 
