@@ -18,7 +18,7 @@ import { apiGet, apiPost } from '../../../lib/api.js'
 import { alertBox } from '../../../lib/dialog.js'
 import { postError, readError, translateError } from '../../../lib/errors.js'
 import { toast } from '../../../lib/toast.js'
-import { nodeIps, nodeItemsForEdit, nodeItemsKeeping, nodeLabel } from '../../../lib/nodes.js'
+import { nodeIps, nodeItemsForEdit, nodeItemsKeeping, nodeLabel, seedIp } from '../../../lib/nodes.js'
 import { cdnAuto, cfHosts } from '../../../lib/cdn.js'
 import { subnetFitError, subnetForBase } from '../../../lib/subnet.js'
 import { useActs } from '../../../state/ActsContext.jsx'
@@ -194,8 +194,8 @@ export default function CoreFormModal({ link, onClose, onDone }) {
   }
 
   const sides = {
-    a: { name: nodeLabel(items, form.aNode), cpus: nodeCpus(nodes, form.aNode) },
-    b: { name: nodeLabel(items, form.bNode), cpus: nodeCpus(nodes, form.bNode) },
+    a: { name: nodeLabel(items, form.aNode), cpus: nodeCpus(nodes, form.aNode), ips: aIps, ip: seedIp(aIps, form.aIp, storedA) },
+    b: { name: nodeLabel(items, form.bNode), cpus: nodeCpus(nodes, form.bNode), ips: bIps, ip: seedIp(bIps, form.bIp, storedB) },
   }
   const cliSide = srvSide === 'a' ? 'b' : 'a'
   const cliIps = cliSide === 'a' ? aIps : bIps
@@ -211,8 +211,7 @@ export default function CoreFormModal({ link, onClose, onDone }) {
   const onNode = (side, value) => {
     const ips = nodeIps(nodes, value)
     const sel = form.rot.on && ips.length ? { [ips[0]]: true } : {}
-    if (side === 'a') patch({ aNode: value, aIp: '', rot: { ...form.rot, aSel: sel } })
-    else patch({ bNode: value, bIp: '', rot: { ...form.rot, bSel: sel } })
+    patch({ [side + 'Node']: value, [side + 'Ip']: '', [side + 'DownIp']: '', rot: { ...form.rot, [side + 'Sel']: sel } })
   }
 
   const stop = async (text, where) => {

@@ -105,7 +105,18 @@ export default function IpsTab({
   const serverIsA = form.Srv === 'a'
   const setServer = (side) => {
     if (form.Srv === side) return
+    const ips = {}
+    if (form.Tr === 'raw' && !form.rot.on && !form.EdgeOn) {
+      for (const [end, list, stored] of [['a', aIps, storedA], ['b', bIps, storedB]]) {
+        const down = form[end + 'DownIp']
+        if (down) {
+          ips[end + 'Ip'] = down
+          ips[end + 'DownIp'] = seedIp(list, form[end + 'Ip'], stored) || ''
+        }
+      }
+    }
     patch({
+      ...ips,
       Srv: side,
       RawProfile: form.RawProfileDown,
       RawProfileDown: form.RawProfile,
