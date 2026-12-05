@@ -77,7 +77,7 @@ export function SelectPop({ anchor, label, onClose, children }) {
   useEffect(() => {
     const pop = box.current
     const field = !coarsePointer() && pop.querySelector('input')
-    const row = pop.querySelector('.msrow.sel') || pop.querySelector('.msrow')
+    const row = pop.querySelector('.msrow.sel:not([aria-disabled=true])') || pop.querySelector('.msrow:not([aria-disabled=true])')
     const target = field || row || pop
     target.focus()
   }, [])
@@ -107,7 +107,7 @@ export function SelectPop({ anchor, label, onClose, children }) {
   )
 }
 
-export default function Select({ items, value, placeholder, onChange, id, ...aria }) {
+export default function Select({ items, value, placeholder, onChange, id, textDir, ...aria }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const buttonRef = useRef(null)
@@ -144,7 +144,7 @@ export default function Select({ items, value, placeholder, onChange, id, ...ari
         className={'msbtn' + (cur ? '' : ' ph') + (open ? ' open' : '')}
         onClick={() => list.length && setOpen(true)}
       >
-        <span>{cur ? cur.label : placeholder || T('select')}</span>
+        <span dir={textDir}>{cur ? (cur.selectedLabel ?? cur.label) : placeholder || T('select')}</span>
         <span className="cv">
           <Icon name="chev" />
         </span>
@@ -166,11 +166,11 @@ export default function Select({ items, value, placeholder, onChange, id, ...ari
                 <div
                   key={String(it.v)}
                   className={'msrow' + (String(it.v) === String(value) ? ' sel' : '')}
-                  {...checkable('radio', String(it.v) === String(value), () => pick(it.v))}
+                  {...checkable('radio', String(it.v) === String(value), () => pick(it.v), it.disabled)}
                 >
                   <span className="mscheck" />
                   <span className="mstx">
-                    <span className="msl">{it.label}</span>
+                    <span className="msl" dir={textDir}>{it.label}</span>
                     {it.sub ? <span className="mssub">{it.sub}</span> : null}
                   </span>
                 </div>
