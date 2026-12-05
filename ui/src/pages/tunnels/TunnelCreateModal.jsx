@@ -12,7 +12,7 @@ import { apiGet, apiPost } from '../../lib/api.js'
 import { postError, readError, translateError } from '../../lib/errors.js'
 import { alertBox } from '../../lib/dialog.js'
 import { toast } from '../../lib/toast.js'
-import { nodeIps, nodeItemsKeeping } from '../../lib/nodes.js'
+import { initialTunnelNodes, nodeIps, nodeItemsKeeping } from '../../lib/nodes.js'
 import { LTR_TEXT } from '../../lib/form.js'
 import { PORT_TYPES, TUNNEL_TYPES, subnetDefaultBase, subnetRangeItems } from '../../lib/subnet.js'
 import useBusy from '../../lib/useBusy.js'
@@ -59,7 +59,7 @@ function TypeExtraBox({ type, port, onPort }) {
   )
 }
 
-export default function TunnelCreateModal({ onClose, onCreated }) {
+export default function TunnelCreateModal({ initialEnds, onClose, onCreated }) {
   const { subnet_bases: bases } = useUiConfig()
   const [nodes, setNodes] = useState(null)
   const [busy, guard] = useBusy()
@@ -90,15 +90,15 @@ export default function TunnelCreateModal({ onClose, onCreated }) {
     apiGet('node-names')
       .then((r) => {
         if (!alive) return
-        const online = r.nodes.filter((n) => n.online && !n.hidden)
-        if (online.length < 2) {
-          toast(T('node_min2'), 'err')
+        const pair = initialTunnelNodes(nodeItemsKeeping(r.nodes, []), initialEnds)
+        if (!pair) {
+          toast(T(initialEnds ? 'bridge_nodes_unavailable' : 'node_min2'), 'err')
           closeRef.current()
           return
         }
-        setNodes(online)
-        setANode(online[0].id)
-        setBNode(online[1].id)
+        setNodes(r.nodes)
+        setANode(pair[0])
+        setBNode(pair[1])
       })
       .catch((e) => {
         if (!alive) return
@@ -108,7 +108,7 @@ export default function TunnelCreateModal({ onClose, onCreated }) {
     return () => {
       alive = false
     }
-  }, [])
+  }, [initialEnds])
 
   if (!nodes) {
     return modalLoading({ icon: 'addTunnel', title: T('add_tunnel_t'), subtitle: T('create_sub'), onClose })
@@ -166,7 +166,7 @@ export default function TunnelCreateModal({ onClose, onCreated }) {
     }
     setMessage('')
     if (await markSaved(T('created_ok'))) onClose()
-    onCreated()
+    onCreated(r.d.act)
   }
 
   const footer = (

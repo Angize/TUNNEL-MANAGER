@@ -51,6 +51,12 @@ export function nodeItemsKeeping(nodes, keep) {
   return out
 }
 
+export function initialTunnelNodes(items, ends) {
+  if (!ends) return items.length < 2 ? null : [items[0].v, items[1].v]
+  const { from, to } = ends
+  return from !== to && [from, to].every(id => items.some(item => item.v === id)) ? [from, to] : null
+}
+
 export function nodeItemsForEdit(nodes, link) {
   return nodeItemsKeeping(nodes, [
     [link.a_node, link.a_name],

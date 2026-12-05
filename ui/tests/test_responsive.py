@@ -86,7 +86,7 @@ class ResponsivePanel(unittest.TestCase):
         def save(route):
             row = route.request.post_data_json
             submitted.append(row)
-            rows[:] = [dict(row, revision="rev", pending=[], failures=[], error="")]
+            rows[:] = [] if row.get("delete") else [dict(row, revision="rev", pending=[], failures=[], error="")]
             route.fulfill(json={"ok": True})
         self.page.route("**/api/directional-set", save)
         self.page.locator(".tabbar button").nth(2).click()
@@ -120,6 +120,130 @@ class ResponsivePanel(unittest.TestCase):
         expect(self.page.get_by_text("روی نودها اعمال شد")).to_be_visible()
         self.assertEqual([submitted[1][k] for k in ("ingress", "up", "down", "via", "revision")],
                          ["i", "core1", "core2", "", "rev"])
+        self.page.locator(".direction-record").get_by_role("button", name="حذف", exact=True).click()
+        self.page.get_by_role("button", name="حذف مسیر", exact=True).click()
+        expect(self.page.locator(".direction-record")).to_have_count(0)
+        self.assertEqual(submitted[2], dict(id=submitted[0]["id"], revision="rev", delete=True))
+
+    def test_tunnel_actions_share_one_row_and_the_panel_font(self):
+        self.resize(390, 844)
+        self.page.locator(".tabbar button").nth(2).click()
+        for tab in (0, 1):
+            self.resize(390, 844)
+            if tab == 1:
+                self.page.locator(".mtop button").last.click()
+            self.page.locator(".lseg button").nth(tab).click()
+            self.page.mouse.move(0, 0)
+            buttons = self.page.locator(".lpane:not([inert]) .tunnel-actions > button")
+            expect(buttons).to_have_count(3)
+            for width in (320, 360, 390, 768, 1280):
+                with self.subTest(tab=tab, width=width):
+                    self.resize(width, 844)
+                    metrics = buttons.evaluate_all("""buttons => buttons.map(b => {
+                        const {width, height, top, left, right} = b.getBoundingClientRect()
+                        const r = document.createRange()
+                        r.selectNodeContents(b.lastChild)
+                        const text = r.getBoundingClientRect()
+                        const css = getComputedStyle(b)
+                        return {width, height, top, fits: text.left >= left && text.right <= right,
+                            font: css.fontFamily, bg: css.backgroundColor}
+                    })""")
+                    first = metrics[0]
+                    for button in metrics:
+                        self.assertAlmostEqual(button["width"], first["width"], delta=1)
+                        self.assertAlmostEqual(button["top"], first["top"], delta=1)
+                        self.assertEqual(button["height"], first["height"])
+                        self.assertGreaterEqual(button["height"], 44)
+                        self.assertTrue(button["fits"])
+                        self.assertIn("Vazirmatn", button["font"])
+                        self.assertEqual(button["bg"], first["bg"])
+                    if tab == 1 and width in (320, 390) and (folder := os.environ.get("TNL_DIRECTION_SHOTS")):
+                        self.page.screenshot(path=str(Path(folder) / f"toolbar-{width}.png"))
+
+    def test_foreign_bridge_builders_use_the_selected_legs(self):
+        self.resize(390, 844)
+        nodes = [dict(id=name, name=name, online=True, info={"ips": {"eth0": [f"192.0.2.{i}"]}})
+                 for i, name in enumerate(("IR", "DE01", "DE03", "DE02"), 1)]
+        def path(key, a, b):
+            return dict(id=key, name=key, a_node=a, b_node=b, a_ip="192.0.2.1", b_ip="192.0.2.2",
+                        a_carrier="AH", b_carrier="ESP", fixed=True, pin=key)
+        paths = [path("core1", "DE02", "IR"), path("core2", "IR", "DE01")]
+        self.page.route("**/api/node-names*", lambda r: r.fulfill(json={"nodes": nodes}))
+        self.page.route("**/api/directional", lambda r: r.fulfill(json=dict(nodes=nodes, paths=paths, routes=[])))
+        self.page.route("**/api/next-port", lambda r: r.fulfill(json={"port": 44000}))
+        built, acts = [], {}
+        def create(r):
+            payload = r.request.post_data_json
+            key = "new:" + payload["type"]
+            built.append(payload)
+            acts[key] = dict(key=key, state="run", si=1, page="core" if payload["type"] == "core" else "tunnels")
+            r.fulfill(json={"ok": True, "act": key})
+        self.page.route("**/api/create-tunnel", create)
+        self.page.route("**/api/acts", lambda r: r.fulfill(json={"acts": acts, "now": 1}))
+        self.page.locator(".tabbar button").nth(2).click()
+        self.page.get_by_role("button", name="مسیر جهت‌دار", exact=True).filter(visible=True).click()
+        self.page.get_by_role("button", name="مسیر جدید").click()
+        modal = self.page.get_by_role("dialog").first
+        def choose(scope, field, name):
+            scope.get_by_label(field, exact=True).click()
+            self.page.get_by_role("radio", name=name, exact=True).click()
+        choose(modal, "نود ورودی ایران", "IR")
+        up, down = modal.locator("fieldset").all()
+        choose(up, "نود خارجی", "DE02")
+        choose(down, "نود خارجی", "DE01")
+        subnet = modal.get_by_label("شبکهٔ داخلی مسیر")
+        subnet.fill("10.241.8.0/30")
+        for selector in (".msticky h3", "legend", ".fld label", ".fld .msbtn", ".fldhint", ".mfoot button"):
+            element = modal.locator(selector).first
+            self.assertEqual(element.evaluate("e => getComputedStyle(e).fontFamily"),
+                             self.page.evaluate("getComputedStyle(document.body).fontFamily"))
+        self.assertEqual(subnet.get_attribute("dir"), "ltr")
+        self.assertTrue(self.page.evaluate("Array.from(document.fonts).some(f => f.family === 'Vazirmatn' && f.status === 'loaded')"))
+
+        for native in (False, True):
+            with self.subTest(native=native):
+                source, target = ("DE01", "DE02") if native else ("DE02", "DE01")
+                if native:
+                    choose(up, "نود خارجی", source)
+                    choose(down, "نود خارجی", target)
+                button = modal.get_by_role("button", name="ساخت تونل سیستمی" if native else "ساخت تونل هسته")
+                button.click()
+                client = modal.get_by_label("نودِ مبدأ" if native else "نودِ کلاینت", exact=True)
+                server = modal.get_by_label("نودِ مقصد" if native else "نودِ سرور", exact=True)
+                expect(client).to_have_text(source)
+                expect(server).to_have_text(target)
+                if not native:
+                    if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
+                        self.page.screenshot(path=str(Path(folder) / "bridge-core.png"))
+                    modal.locator(".mx").click()
+                    expect(subnet).to_have_value("10.241.8.0/30")
+                    button.click()
+                modal.locator(".mfoot .primary").click()
+                expect(subnet).to_have_value("10.241.8.0/30")
+                payload = built[-1]
+                self.assertEqual((payload["a_node"], payload["b_node"]), (source, target))
+                if not native:
+                    self.assertEqual((payload["type"], payload["server_side"]), ("core", "b"))
+                else:
+                    self.assertEqual(payload["type"], "vxlan")
+                rid = "bridge-" + payload["type"]
+                paths.append(path(rid, source, target))
+                acts["new:" + payload["type"]].update(state="done", link=rid)
+                via = modal.get_by_label("تونل بین دو نود خارجی", exact=True)
+                if not native:
+                    expect(via).to_contain_text(rid)
+                else:
+                    via.click()
+                    expect(self.page.get_by_role("radio").filter(has_text=rid)).to_be_visible()
+                    self.page.keyboard.press("Escape")
+        for n in nodes:
+            if n["id"] == "DE01":
+                n["online"] = False
+        for label in ("ساخت تونل هسته", "ساخت تونل سیستمی"):
+            modal.get_by_role("button", name=label).click()
+            expect(self.page.get_by_text("یکی از نودهای انتخاب‌شده برای تونل رابط در دسترس نیست.").first).to_be_visible()
+            expect(subnet).to_have_value("10.241.8.0/30")
+        self.assertEqual(len(built), 2)
 
     def test_tab_highlight_follows_the_button_when_scrollbars_or_labels_change_width(self):
         nodes = [{**self.data["nodes"]["nodes"][0], "id": str(i)} for i in range(88)]
@@ -409,6 +533,10 @@ class ResponsivePanel(unittest.TestCase):
             self.page.locator(".lseg button").nth(tab).click()
             self.page.locator(".lpane:not([inert]) .tbtnrow button").first.click()
             body = self.page.locator(".modal .mbody")
+            ordinary = self.data["node-names"]["nodes"]
+            labels = ("نودِ مبدأ", "نودِ مقصد") if tab == 0 else ("نودِ سرور", "نودِ کلاینت")
+            for label, node in zip(labels, ordinary):
+                expect(body.get_by_label(label, exact=True)).to_have_text(node["name"])
             picker = body.locator(".grid2 .msbtn").first
             picker.click()
             options = self.page.locator(".selpop [role=radio]")

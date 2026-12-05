@@ -18,7 +18,7 @@ import { apiGet, apiPost } from '../../../lib/api.js'
 import { alertBox } from '../../../lib/dialog.js'
 import { postError, readError, translateError } from '../../../lib/errors.js'
 import { toast } from '../../../lib/toast.js'
-import { nodeIps, nodeItemsForEdit, nodeItemsKeeping, nodeLabel, seedIp } from '../../../lib/nodes.js'
+import { initialTunnelNodes, nodeIps, nodeItemsForEdit, nodeItemsKeeping, nodeLabel, seedIp } from '../../../lib/nodes.js'
 import { cdnAuto, cfHosts } from '../../../lib/cdn.js'
 import { subnetFitError, subnetForBase } from '../../../lib/subnet.js'
 import { useActs } from '../../../state/ActsContext.jsx'
@@ -32,7 +32,7 @@ import SaveLabel from '../../../components/SaveLabel.jsx'
 import useSaved from '../../../lib/useSaved.js'
 import '../coreform.css'
 
-export default function CoreFormModal({ link, onClose, onDone }) {
+export default function CoreFormModal({ link, initialEnds, onClose, onDone }) {
   const cfg = useUiConfig()
   const [busy, guard] = useBusy()
   const [saved, markSaved] = useSaved()
@@ -73,11 +73,6 @@ export default function CoreFormModal({ link, onClose, onDone }) {
         return
       }
       if (!alive) return
-      if (!link && reply.nodes.filter((n) => n.online && !n.hidden).length < 2) {
-        toast(T('node_min2'), 'err')
-        closeRef.current()
-        return
-      }
       setNodes(reply.nodes)
     }
     load()
@@ -90,7 +85,13 @@ export default function CoreFormModal({ link, onClose, onDone }) {
     return () => {
       alive = false
     }
-  }, [link])
+  }, [])
+
+  const items = useMemo(() => {
+    if (!nodes) return []
+    if (link) return nodeItemsForEdit(nodes, link)
+    return nodeItemsKeeping(nodes, [])
+  }, [nodes, link])
 
   useEffect(() => {
     if (!nodes || !cdnKeys || form) return
@@ -98,18 +99,18 @@ export default function CoreFormModal({ link, onClose, onDone }) {
       setForm(editForm(cfg, link))
       return
     }
-    const online = nodes.filter((n) => n.online && !n.hidden)
+    const pair = initialTunnelNodes(items, initialEnds)
+    if (!pair) {
+      toast(T(initialEnds ? 'bridge_nodes_unavailable' : 'node_min2'), 'err')
+      closeRef.current()
+      return
+    }
     const next = createForm(cfg)
-    next.aNode = online[0].id
-    next.bNode = online[1].id
+    next.aNode = pair[0]
+    next.bNode = pair[1]
+    if (initialEnds) next.Srv = 'b'
     setForm(next)
-  }, [nodes, cdnKeys, form, link, cfg])
-
-  const items = useMemo(() => {
-    if (!nodes) return []
-    if (link) return nodeItemsForEdit(nodes, link)
-    return nodeItemsKeeping(nodes, [])
-  }, [nodes, link])
+  }, [nodes, cdnKeys, form, link, cfg, items, initialEnds])
 
   const aIps = useMemo(() => (form ? nodeIps(nodes, form.aNode) : []), [nodes, form])
   const bIps = useMemo(() => (form ? nodeIps(nodes, form.bNode) : []), [nodes, form])
@@ -332,7 +333,7 @@ export default function CoreFormModal({ link, onClose, onDone }) {
     setMessage('')
     setMade([])
     if (await markSaved(T(link ? 'saved_ok' : 'created_ok'))) onClose()
-    onDone()
+    onDone(r.d.act)
   }
 
   const tryClose = () => {
