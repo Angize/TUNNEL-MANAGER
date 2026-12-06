@@ -870,7 +870,8 @@ class ResponsivePanel(unittest.TestCase):
         endpoints = {"1": ["192.0.2.1"], "2": ["198.51.100.2"]}
         editor, posted = self.open_core_editor(endpoints, {"1": "SHATEL", "2": "DE01"}, transport="ws",
                                               cdn_carrier="http", ws_tls=True, ws_host="cdn.example.org",
-                                              edge_ip="203.0.113.1", ws_path="/carrier", port=25303)
+                                              cdn=dict(provider="cf", zone="example.org", host="cdn.example.org", port=25303, tls=True),
+                                              edge_ip="203.0.113.1:2053", ws_path="/carrier", port=25303)
         toggle = editor.get_by_role("switch", name="آپلود مستقیم و دانلود از CDN")
         expect(toggle).not_to_be_checked()
         toggle.focus()
@@ -878,6 +879,7 @@ class ResponsivePanel(unittest.TestCase):
         expect(toggle).to_be_checked()
         expect(toggle).to_contain_text("از SHATEL به DE01 مستقیم")
         expect(toggle).to_contain_text("از DE01 به SHATEL از طریق CDN")
+        expect(toggle).to_contain_text("روی پورت همین تونل در SHATEL")
         self.assertTrue(toggle.evaluate("(el) => el.scrollWidth <= el.clientWidth"))
         if os.environ.get("TNL_SPLIT_SHOT"):
             toggle.scroll_into_view_if_needed()
@@ -886,6 +888,7 @@ class ResponsivePanel(unittest.TestCase):
             editor.locator(".mfoot .primary").click()
         body, = posted
         self.assertEqual((body["id"], body["cdn_carrier"], body["http_direct_return"]), ("raw1", "http", True))
+        self.assertEqual((body["port"], body["edge_ip"]), ("25303", "203.0.113.1:2053"))
 
     def test_raw_address_menu_aligns_fixed_and_selectable_endpoints(self):
         self.resize(390, 844)

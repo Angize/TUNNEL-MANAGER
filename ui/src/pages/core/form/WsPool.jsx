@@ -105,7 +105,7 @@ export default function WsPool({ form, enums, live, edges, keys, owners, serverI
   useEffect(() => {
     if (groups !== JSON.stringify(pool.ipCdn)) patch({ pool: { ...pool, ipCdn: JSON.parse(groups) } })
   }, [groups, pool, patch])
-  const needs443 = (group) => (group ? group === 'cf' : cfOwned)
+  const needs443 = (group) => !form.DirectReturn && (group ? group === 'cf' : cfOwned)
   const cleanFor = (group) =>
     tlsEdges(edges, enums.edge_ports).filter((v) => !pool.ip.includes(v) && (!needs443(group) || edgePort(v) === 443))
 

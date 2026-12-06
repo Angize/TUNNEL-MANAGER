@@ -79,8 +79,8 @@ export function cfHosts(form, owners) {
   return out
 }
 
-export function cfWantsRule(port, tls) {
-  return !(tls && Number(port) === 80)
+export function cfWantsRule(port, flexible) {
+  return !(flexible && Number(port) === 80)
 }
 
 export function hasCdnKey(keys) {

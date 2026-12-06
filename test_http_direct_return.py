@@ -1,3 +1,6 @@
+from copy import deepcopy
+from unittest.mock import patch
+
 from test_directional import p
 from test_raw_addresses import CoreTunnelFixture
 
@@ -42,3 +45,67 @@ class HttpDirectReturn(CoreTunnelFixture):
             p.API["edit-link"](dict(type="core", id=link["id"], **change))
             self.assertEqual(bool(p.get_link(link["id"]).get("http_direct_return")), change.get("http_direct_return", False))
             self.assertEqual(bool(self.sent["ir"].get("http_direct_return")), change.get("http_direct_return", False))
+
+    def test_managed_split_moves_only_its_host_to_full_and_reconciles_origin_port(self):
+        host, other, zone = "split.example.org", "web.example.org", "example.org"
+        groups = {
+            p._CF_CONFIG: {p._CF_SSL_REF: p._cf_ssl_body({host, other})},
+            p._CF_ORIGIN: {},
+        }
+        def cf(cred, method, path, body=None, **kw):
+            parts = path.split("/")
+            if method == "GET" and "phases" in parts:
+                phase = parts[-2]
+            else:
+                phase = parts[parts.index("rulesets") + 1]
+            rules = groups[phase]
+            if method in ("PATCH", "POST"):
+                rules[body["ref"]] = deepcopy(body)
+            elif method == "DELETE":
+                del rules[parts[-1]]
+            else:
+                self.assertEqual(method, "GET")
+            return {"result": {"id": phase, "rules": [dict(deepcopy(v), id=k) for k, v in rules.items()]}}
+
+        self.ips["ir"] = ["93.184.216.34"]
+        ip = self.ips["ir"][0]
+        p._M.cdn_hosts[host] = dict(provider="cf", host=host, zone=zone, zone_id="z", record_id="d", ssl=True, link="")
+        http_api = dict(_cf=cf, _cdn_cred=lambda pr: {"prov": pr},
+                        _cdn_zone=lambda c, z: {"id": "z", "name": z, "plan": "free", "ns": []},
+                        _cdn_records=lambda *a: [dict(id="d", type="A", content=ip, proxied=True)])
+        with patch.multiple(p, **http_api):
+            req = dict(type="core", a_node="ir", b_node="de", a_ip=ip, b_ip=self.ips["de"][0], id=13,
+                       server_side="a", transport="ws", cdn_carrier="http", ws_tls=True, http_direct_return=True,
+                       cdn=dict(provider="cf", zone=zone, label="split"), edge_ip="203.0.113.1:2053", port=25303)
+            self.assertTrue(p.API["create-tunnel"](req)["ok"])
+            link, = p.load_links()
+            ref = {"type": "core", "id": link["id"]}
+            for step in ("created", "rebuild-link", "edit-link"):
+                if step != "created":
+                    if step == "rebuild-link":
+                        groups[p._CF_ORIGIN].clear()
+                    self.assertTrue(p.API[step](ref)["ok"])
+                state = p.get_link(link["id"])["cdn"]
+                self.assertTrue(state["ok"], state["error"])
+                self.assertEqual(state["applied"]["ssl_ref"], p._CF_FULL_REF)
+                self.assertEqual({k: p._cf_hosts(v) for k, v in groups[p._CF_CONFIG].items()},
+                                 {p._CF_FULL_REF: {host}, p._CF_SSL_REF: {other}})
+                self.assertEqual(groups[p._CF_CONFIG][p._CF_FULL_REF]["action_parameters"], {"ssl": "full"})
+                self.assertEqual(groups[p._CF_ORIGIN]["tnl_p25303"]["action_parameters"], {"origin": {"port": 25303}})
+                for node in ("de", "ir"):
+                    self.assertEqual(self.sent[node]["port"], 25303)
+                    self.assertTrue(self.sent[node]["http_direct_return"])
+            self.assertTrue(p.API["edit-link"](dict(ref, http_direct_return=False, edge_ip="203.0.113.1:443"))["ok"])
+            self.assertEqual(set(groups[p._CF_CONFIG]), {p._CF_SSL_REF})
+            self.assertEqual(p._cf_hosts(groups[p._CF_CONFIG][p._CF_SSL_REF]), {host, other})
+            self.assertNotIn("http_direct_return", self.sent["de"])
+            with patch.object(p, "_cdn_ssl_mode", return_value="zone"), patch.object(
+                    p, "_cf_setting", side_effect=lambda cred, zid, name, **_: {"ssl": "flexible", "ssl_automatic_mode": "custom"}[name]):
+                self.assertTrue(p.API["edit-link"](dict(ref, http_direct_return=True, port=80, edge_ip="203.0.113.1:2053"))["ok"])
+                self.assertEqual(groups[p._CF_ORIGIN]["tnl_p80"]["action_parameters"], {"origin": {"port": 80}})
+                self.assertEqual(p._cf_hosts(groups[p._CF_CONFIG][p._CF_FULL_REF]), {host})
+                self.assertEqual(p._cf_hosts(groups[p._CF_CONFIG][p._CF_SSL_REF]), {other})
+                self.assertTrue(p.API["edit-link"](dict(ref, http_direct_return=False, edge_ip="203.0.113.1:443"))["ok"])
+                self.assertTrue(p.get_link(link["id"])["cdn"]["ok"])
+                self.assertNotIn(p._CF_FULL_REF, groups[p._CF_CONFIG])
+                self.assertFalse(groups[p._CF_ORIGIN])

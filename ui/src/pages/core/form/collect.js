@@ -261,7 +261,7 @@ export function cdnCollect(form, link, body) {
     return ''
   }
   if (form.Ech && form.cdnOwner !== 'cf') return T('cdn_ech_cf_only')
-  if (form.cdnOwner === 'cf' && form.WsTls && !form.cdnEdgeAuto) {
+  if (form.cdnOwner === 'cf' && form.WsTls && !form.DirectReturn && !form.cdnEdgeAuto) {
     const port = edgePort(form.wsEdge.trim())
     if (port && port !== 443) return T('cdn_cf_443')
   }

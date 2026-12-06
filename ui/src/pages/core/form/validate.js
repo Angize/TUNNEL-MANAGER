@@ -149,7 +149,7 @@ export function poolCaps(form, owners) {
     if (manual) caps.push({ text: TF('pool_mixed_manual', { h: manual }) })
   }
   const off443 = pool.ip.some((v) => (!mixed || groupOf(v) === 'cf') && edgePort(v) !== 443)
-  if (provs.includes('cf') && off443) caps.push({ text: T('cdn_pool_443'), tone: 'gold' })
+  if (!form.DirectReturn && provs.includes('cf') && off443) caps.push({ text: T('cdn_pool_443'), tone: 'gold' })
   if (form.Ech && provs.includes('ar')) caps.push({ text: T('cdn_pool_ech_ar') })
   if (pool.ip.length > POOL_MAX || pool.sni.length > POOL_MAX) {
     caps.push({ text: TF('pool_too_big', { n: POOL_MAX }) })
