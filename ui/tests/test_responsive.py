@@ -102,7 +102,7 @@ class ResponsivePanel(unittest.TestCase):
         def save(route):
             row = route.request.post_data_json
             submitted.append(row)
-            rows[:] = [] if row.get("delete") else [dict(row, revision="rev", steps=[dict(node=n, role=role, state="applied", detail="")
+            rows[:] = [] if row.get("delete") else [dict(row, name="route1", revision="rev", steps=[dict(node=n, role=role, state="applied", detail="")
                             for n, role in (("i", "entry"), ("a", "exit"))], error="",
                             traffic=dict(rx_bps=1200000, tx_bps=24000, rx_total=1073741824, tx_total=12000))]
             route.fulfill(json={"ok": True})
@@ -138,6 +138,16 @@ class ResponsivePanel(unittest.TestCase):
         self.page.get_by_role("button", name="ثبت مسیر").click()
         expect(self.page.locator(".direction-record .route-status")).to_have_text("اعمال شده")
         card = self.page.locator(".direction-record")
+        expect(card.locator(".hname")).to_have_text("route1")
+        expect(card.locator(".chead")).not_to_contain_text("10.242.4.0/30")
+        search = self.page.get_by_placeholder("جستجوی مسیر، نود، تونل یا آی‌پی…")
+        search.fill("route2")
+        expect(card).to_have_count(0)
+        search.fill("ROUTE1")
+        expect(card.locator(".hname")).to_have_text("route1")
+        search.fill("")
+        if card.locator(".chead").get_attribute("aria-expanded") == "false":
+            card.locator(".chead").click()
         self.page.route("**/api/directional-check", lambda r: r.fulfill(json=dict(ok=True, sent=5, received=4, rtt_ms=72)))
         self.page.route("**/api/directional-speed", lambda r: r.fulfill(json=dict(ok=True, up_mbit=21, down_mbit=42,
                                                                                  secs=5, up_streams=2, down_streams=3)))
@@ -253,7 +263,7 @@ class ResponsivePanel(unittest.TestCase):
         nodes = [dict(id="i", name="ایران"), dict(id="d", name="خارج")]
         path = dict(id="core1", name="core1", a_node="i", b_node="d", a_ip="192.0.2.1",
                     b_ip="192.0.2.2", a_carrier="AH", b_carrier="ESP", subnet="10.99.0.0/30", fixed=True)
-        row = dict(id="123456789abc", revision="r0", subnet="10.241.8.0/30", mtu=1180, up="core1", down="core1",
+        row = dict(id="123456789abc", name="route1", revision="r0", subnet="10.241.8.0/30", mtu=1180, up="core1", down="core1",
                    ingress="i", error="", steps=[dict(node=n, role=r, state="applied", detail="")
                                                  for n, r in (("i", "entry"), ("d", "exit"))],
                    traffic=dict(rx_bps=1200, tx_bps=3000, rx_total=1024, tx_total=400))
@@ -330,7 +340,7 @@ class ResponsivePanel(unittest.TestCase):
         paths = [lane("core1", "exit", "entry", "198.51.100.2", "192.0.2.1", "RAW · AH", "RAW · ESP"),
                  lane("core40", "entry", "relay", "192.0.2.4", "203.0.113.3", "RAW · ESP", "RAW · AH"),
                  lane("native41", "exit", "relay", "198.51.100.5", "203.0.113.6", "GRE", "GRE")]
-        row = dict(id="123456789abc", revision="r0", subnet="10.240.0.0/30", mtu=1180, up="core1", down="core40",
+        row = dict(id="123456789abc", name="route1", revision="r0", subnet="10.240.0.0/30", mtu=1180, up="core1", down="core40",
                    via="native41", ingress="entry", steps=[dict(node=n, role=r, state="applied", detail="")
                             for n, r in (("entry","entry"), ("exit","exit"), ("relay","relay"))],
                    traffic=dict(rx_bps=448000, tx_bps=418000, rx_total=int(1.38*1024**3), tx_total=int(3.75*1024**3)))
@@ -1079,7 +1089,7 @@ class ResponsivePanel(unittest.TestCase):
             route.fulfill(json={"links": links, "total": len(links)})
 
         self.page.route("**/api/fleet?*", fleet)
-        routes = [dict(id=str(i), revision="r0", subnet=f"10.240.{i}.0/30", mtu=1180, up="up", down="up",
+        routes = [dict(id=str(i), name=f"route{i+1}", revision="r0", subnet=f"10.240.{i}.0/30", mtu=1180, up="up", down="up",
                        ingress="ir", error="", steps=[dict(node=n, role=r, state="applied", detail="")
                                 for n, r in (("ir", "entry"), ("de", "exit"))]) for i in range(8)]
         path = dict(id="up", name="core1", a_node="ir", b_node="de", a_ip="192.0.2.1",

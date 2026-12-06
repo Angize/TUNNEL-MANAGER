@@ -139,7 +139,7 @@ export default function DirectionalPage({ active }) {
   const matches = data?.routes.filter(row => {
     if (!term) return true
     const members = [row.up, row.down, row.via].map(id => byId.get(id)).filter(Boolean)
-    return [row.id, row.subnet, hostAddress(row.subnet, 1), hostAddress(row.subnet, 2), at(data, row.ingress), ...members.flatMap(p =>
+    return [row.name, row.id, row.subnet, hostAddress(row.subnet, 1), hostAddress(row.subnet, 2), at(data, row.ingress), ...members.flatMap(p =>
       [p.name, p.subnet, p.edge, p.a_ip, p.b_ip, at(data, p.a_node), at(data, p.b_node), p.a_carrier, p.b_carrier]
     )].some(value => value?.toLowerCase().includes(term))
   })
@@ -168,7 +168,7 @@ export default function DirectionalPage({ active }) {
   }
   const close = () => { setForm(null); setError('') }
   return <Modal cls="edit direction-modal" title={form.revision ? 'ویرایش مسیر جهت‌دار' : 'مسیر جهت‌دار جدید'}
-    icon="route" onClose={close} footer={<>
+    icon="route" subtitle={form.name} onClose={close} footer={<>
     <button className="primary" disabled={busy || !exit || !relay || (needsVia && !vias.some(p => p.id === via))}
       onClick={guard(() => {
         const selected = { up: form.up, down: form.down, via: needsVia ? via : '' }

@@ -147,7 +147,7 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
     busy={busy === key} locked={!!busy || disabled} onClick={() => withBusy(key, () => run(key))} />
   const entry = stateFor(row.ingress)
   const head = <div className="hmain"><div className="hrow1">
-    <bdi className="hname" title={row.subnet}>{row.subnet}</bdi>
+    <bdi className="hname" title={row.name}>{row.name}</bdi>
     <span className={'ctag route-status' + (stale ? '' : failed ? ' bad' : testable ? ' ok' : '')}>{status}</span>
     <span className="hpeers"><span className={'sdot ' + entry.kind} title={entry.title} />ورودی <bdi className="pn" title={ingressName}>{ingressName}</bdi></span>
   </div></div>
