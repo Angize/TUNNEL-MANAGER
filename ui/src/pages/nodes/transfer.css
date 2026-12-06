@@ -8,15 +8,15 @@
 .nt-steps li{position:relative;display:grid;justify-items:center;gap:5px;font-size:12px;line-height:1.6;color:var(--sub);font-weight:550}
 .nt-steps li:not(:last-child):after{content:'';position:absolute;top:13px;right:calc(50% + 18px);width:calc(100% - 36px);height:1px;background:var(--edge)}
 .nt-steps li.done:after{background:var(--acc)}
-.nt-steps li span{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;border:1px solid var(--edge);background:var(--field);font-size:12px}
-.nt-steps .done span{background:var(--accw);color:var(--acc-tx);border-color:transparent}
+.nt-steps li>span{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;border:1px solid var(--edge);background:var(--field);font-size:12px}
+.nt-steps .done>span{background:transparent;color:var(--acc-tx)}
 .nt-steps .here{color:var(--acc-tx);font-weight:800}
-.nt-steps .here span{background:var(--fill);color:white;border-color:transparent}
+.nt-steps .here>span{background:var(--fill);color:white;border-color:transparent}
 .nt-steps .ic{width:14px;height:14px}
 .nt-route{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;border:1px solid var(--bord);border-radius:12px;background:var(--field);padding:10px 16px;margin:0 0 18px}
 .nt-route div{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
 .nt-route div:last-child{justify-content:flex-end}
-.nt-route strong{overflow-wrap:anywhere;font:650 14px var(--mono)}
+.nt-route strong{overflow-wrap:anywhere;font-size:14px;font-weight:650}
 .nt-route small,.nt-heading span,.nt-modal .nt-note,.nt-modal .nt-choice small,.nt-item small{color:var(--sub);font-size:12px}
 .nt-route>span{color:var(--acc-tx);font-size:20px}
 .nt-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 10px}
@@ -26,7 +26,55 @@
 .nt-box>*+*{border-top:1px solid var(--bord)}
 .nt-choice,.nt-item{display:flex;align-items:center;gap:12px;padding:11px 14px;min-height:51px}
 .nt-modal label.nt-choice{display:flex;cursor:pointer;margin:0;font-size:13px;color:var(--tx)}
-.nt-choice input[type=checkbox]{appearance:auto;flex:none;width:17px;height:17px;margin:0;accent-color:var(--fill);cursor:pointer}
+.nt-choice input[type=checkbox] {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--sub);
+  border-radius: 5px;
+  background: var(--card);
+  box-shadow: none;
+  cursor: pointer;
+}
+.nt-choice input:is(:checked,:indeterminate) {
+  background: var(--fill);
+  border-color: var(--fill);
+  color: white;
+}
+.nt-choice input:checked::before {
+  content: '';
+  width: 5px;
+  height: 10px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.nt-choice input:indeterminate::before {
+  content: '';
+  width: 10px;
+  height: 2px;
+  background: currentColor;
+}
+.nt-clean input:checked {
+  color: var(--page);
+  background: var(--gold-tx);
+  border-color: var(--gold-tx);
+}
+.nt-choice input:focus-visible {
+  outline: 2px solid var(--acc-tx);
+  outline-offset: 3px;
+}
+.nt-modal label.nt-choice:has(input:disabled), .nt-choice input:disabled { cursor: default; }
+.nt-choice input:disabled { opacity: .5; }
+@media (forced-colors: active) {
+  .nt-choice input[type=checkbox] { appearance: auto; }
+  .nt-choice input::before { display: none; }
+}
 .nt-grow{min-width:0;flex:1}
 .nt-choice b,.nt-item b{font-size:13px;display:block;overflow-wrap:anywhere}
 .nt-choice small,.nt-item small{display:block;margin-top:2px;font-weight:400;line-height:1.7}
@@ -48,7 +96,7 @@
 
 
 .nt-pickrow{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
-.nt-pickrow:has(.chosen){background:var(--accw)}
+.nt-pickrow:has(input:checked){background:var(--field)}
 .nt-details-btn{display:flex;align-items:center;gap:4px;min-height:44px;padding:0 8px;margin-inline-end:5px;background:transparent;border:0;color:var(--acc-tx);font:inherit;font-size:12px;cursor:pointer}
 .nt-details-btn[aria-expanded=true] .ic{transform:rotate(180deg)}
 .nt-specs:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-column:1/-1;padding:4px 12px 10px;background:var(--field);gap:0 14px}
