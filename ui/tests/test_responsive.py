@@ -75,8 +75,17 @@ class ResponsivePanel(unittest.TestCase):
 
     def click_route_action(self, card, label):
         button = card.get_by_role("button", name=label, exact=True)
-        button.evaluate("e => window.scrollBy(0, e.getBoundingClientRect().top - innerHeight / 2)")
-        button.click()
+        point = self.page.wait_for_function("""button => {
+            const pane = button.closest('.lpane')
+            const side = pane.getBoundingClientRect()
+            if (pane.inert || side.left < -1 || side.right > innerWidth + 1) return false
+            const box = button.getBoundingClientRect()
+            const x = box.left + box.width / 2, y = box.top + box.height / 2
+            if (button.contains(document.elementFromPoint(x, y))) return {x, y}
+            window.scrollBy({ top: y - innerHeight / 2, behavior: 'instant' })
+            return false
+        }""", arg=button.element_handle()).json_value()
+        self.page.mouse.click(point["x"], point["y"])
 
     def test_directional_carrier_ip_and_transit_are_submitted_from_the_form(self):
         self.resize(390, 844)
