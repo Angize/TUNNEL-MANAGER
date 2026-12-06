@@ -169,6 +169,50 @@ class ResponsivePanel(unittest.TestCase):
         expect(self.page.locator(".direction-record")).to_have_count(0)
         self.assertEqual(submitted[2], dict(id=submitted[0]["id"], revision="rev", delete=True))
 
+    def test_route_picker_explains_excluded_members_and_distinguishes_an_empty_node(self):
+        self.resize(390, 844)
+        nodes = [dict(id=n, name=n) for n in ("RESP-01", "DE01", "DE02", "SHATEL", "IR02")]
+        reason = "آی‌پی رفت و برگشت این تونل متفاوت است. مسیر جهت‌دار برای هر نود یک آی‌پی مشترک می‌خواهد."
+        def member(name, a, b, explanation=""):
+            return dict(id=name, name=name, a_node=a, b_node=b, a_ip="192.0.2.1", b_ip="192.0.2.2",
+                        fixed=not explanation, unavailable_reason=explanation, a_carrier="SCTP", b_carrier="AH")
+        paths = [member("core40", "RESP-01", "DE01", reason), member("core1", "DE01", "SHATEL"),
+                 member("core2", "SHATEL", "DE02"), member("bridge42", "DE01", "DE02", "چرخش آی‌پی روی این تونل فعال است.")]
+        self.page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=[], paths=paths, nodes=nodes)))
+        self.page.locator(".tabbar button").nth(2).click()
+        self.page.locator(".lseg button").filter(has_text="جهت‌دار").click()
+        create = self.page.get_by_role("button", name="مسیر جدید")
+        expect(create).to_be_enabled()
+        self.page.wait_for_function("""button => {
+            const rect = button.getBoundingClientRect()
+            return rect.left >= 0 && rect.right <= innerWidth && !button.closest('[inert]')
+        }""", arg=create.element_handle())
+        create.press("Enter")
+        dialog = self.page.get_by_role("dialog")
+        def select_node(name):
+            dialog.get_by_label("نود ورودی ایران").click()
+            self.page.get_by_role("radio", name=name, exact=True).click()
+        select_node("RESP-01")
+        expect(dialog.get_by_text(reason, exact=False)).to_have_count(1)
+        expect(dialog.locator(".direction-excluded li")).to_have_text("core40 · " + reason)
+        expect(dialog.locator(".direction-lane")).to_have_count(0)
+        expect(dialog.get_by_role("button", name="ثبت مسیر")).to_be_disabled()
+        if folder := os.environ.get("TNL_FIX_SHOTS"):
+            dialog.screenshot(path=str(Path(folder) / "route-reason.png"))
+        select_node("DE01")
+        expect(dialog.locator(".direction-lane")).to_have_count(2)
+        expect(dialog.locator(".direction-excluded")).to_contain_text("core40")
+        select_node("SHATEL")
+        for lane, name in zip(dialog.locator(".direction-lane").all(), ("DE01", "DE02")):
+            lane.get_by_label("نود خارجی").click()
+            self.page.get_by_role("radio", name=name, exact=True).click()
+        expect(dialog.get_by_label("تونل بین دو نود خارجی")).to_be_disabled()
+        expect(dialog.locator(".direction-bridge")).to_contain_text("bridge42 · چرخش آی‌پی")
+        expect(dialog.get_by_role("button", name="ثبت مسیر")).to_be_disabled()
+        select_node("IR02")
+        expect(dialog.get_by_text("برای این نود هیچ تونلی ثبت نشده است.")).to_be_visible()
+        expect(dialog.locator(".direction-excluded")).to_have_count(0)
+
     def test_directional_card_controls_follow_node_acknowledgements(self):
         self.resize(390, 844)
         nodes = [dict(id="i", name="ایران"), dict(id="d", name="خارج")]

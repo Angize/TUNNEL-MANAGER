@@ -242,6 +242,22 @@ class Directional(unittest.TestCase):
             save(self.request())
         self.assertEqual(rotating.exception.code, "direction_pool")
 
+    def test_route_picker_and_save_report_the_same_reason_for_an_unavailable_member(self):
+        for changes, text in (
+                ({"a_raw_down_ip": "192.0.2.2"}, "رفت و برگشت"),
+                ({"b_raw_down_ip": "198.51.100.2"}, "رفت و برگشت"),
+                ({"ip_rotate": True}, "چرخش آی‌پی"),
+                ({"ws_edge_ips": ["192.0.2.7", "192.0.2.8"]}, "چند نشانی لبه"),
+                ({"edge_ip": "edge.test"}, "نسخهٔ ۴")):
+            with self.subTest(changes=changes):
+                p._LINKS.snap = p._Snap([dict(self.links[0], **changes), *self.links[1:]])
+                path = next(x for x in p.API["directional"]({})["paths"] if x["id"] == "up")
+                self.assertFalse(path["fixed"])
+                self.assertIn(text, path["unavailable_reason"])
+                with self.assertRaises(p.Bad) as rejected:
+                    p.API["directional-set"](self.request())
+                self.assertEqual(str(rejected.exception), path["name"] + " · " + path["unavailable_reason"])
+
     def test_all_ordered_carrier_pairs_through_api_and_poll(self):
         variants = [dict(type=t) for t in p.TYPES if t != "core"]
         variants += [dict(type="core", transport=t) for t in p.CORE_TRANSPORTS if t != "raw"]
