@@ -50,7 +50,7 @@ class Directional(unittest.TestCase):
                       link("down", "ir", "de", 2), link("other", "fr", "ir", 3, type="sit", subnet="fd00::/64"),
                       link("via", "fr", "de", 4)]
         for owner, attr, value in [(p, "_M", p._Mirror()), (p._NODES, "snap", p._Snap(self.nodes)),
-                                  (p._LINKS, "snap", p._Snap(self.links)), (p, "_pc", {}), (p, "_drift", {}),
+                                  (p._LINKS, "snap", p._Snap(self.links)), (p, "_pc", {}), (p, "_drift", {}), (p, "_tf", {}),
                                   (p, "_redis", lambda: self.store), (p, "node_call", self.rpc)]:
             ctx = patch.object(owner, attr, value)
             ctx.start()
@@ -100,7 +100,7 @@ class Directional(unittest.TestCase):
         self.assertEqual((ir["tx"]["local"], ir["rx"]["local"]), ("10.240.1.2", "10.240.2.1"))
         self.assertEqual(self.remote["de"][RID]["tx"]["remote"], ir["rx"]["local"])
         self.poll()
-        self.assertFalse(self.state()["pending"])
+        self.assertTrue(all(s["state"] == "applied" for s in self.state()["steps"]))
         self.assertEqual(self.sent, ["ir", "de"])
         changed = self.request(down="other", via="via", revision=rev)
         save(changed)
@@ -138,6 +138,88 @@ class Directional(unittest.TestCase):
         self.poll()
         self.assertFalse(any(self.remote.values()))
         self.assertEqual(self.store.rows["tnl:directional"], {})
+
+    def test_progress_ping_speed_rebuild_pause_and_accounting(self):
+        save = p.API["directional-set"]
+        save(self.request(down="other", via="via"))
+        def args(**extra):
+            return dict(id=RID, revision=self.state()["revision"], **extra)
+        def states():
+            return [(s["role"], s["state"]) for s in self.state()["steps"]]
+        p._poll_node(self.nodes[1])
+        self.assertEqual(states(), [("entry", "pending"), ("exit", "applied"), ("relay", "pending")])
+        with self.assertRaises(p.Bad):
+            p.API["directional-speed"](args())
+        self.poll()
+        calls = []
+        def probe(node, op, method, body, timeout):
+            nid = node["id"]
+            self.assertEqual(body["plan"], self.remote[nid][RID])
+            calls.append((nid, op, body))
+            if op == "directional-check":
+                return dict(ok=True, sent=20, received=18, rtt_ms=71.5)
+            if body["mode"] == "serve":
+                return dict(ok=True, ip="10.240.0.2", port=48557)
+            return dict(ok=True, up_mbit=40, down_mbit=75, up_streams=8, down_streams=8)
+        with patch.object(p, "node_call", side_effect=probe):
+            reply = p.API["directional-check"](args())
+            self.assertEqual((reply["sent"], reply["received"], reply["rtt_ms"]), (20, 18, 71.5))
+            speed = p.API["directional-speed"](args())
+            self.assertEqual((speed["from"], speed["to"], speed["up_mbit"], speed["down_mbit"]), ("ir", "de", 40, 75))
+        self.assertEqual([x[:2] for x in calls], [("ir", "directional-check"), ("de", "speedtest"), ("ir", "speedtest")])
+        self.assertEqual(calls[-1][2]["peer_ip"], "10.240.0.2")
+        dev = "dt" + RID
+        for nid in ("ir", "de", "fr"):
+            for t, val in [(10, 0), (12, 200)]:
+                net = {dev: [val, val * 2], "up": [99999 * val, val]}
+                p._tf_ingest(nid, net, 100, t)
+            p._pc[nid]["ping"]["stats"] = {"net": net}
+        self.assertEqual(self.state()["traffic"], dict(rx_bps=800, tx_bps=1600, rx_total=200, tx_total=400))
+        p._pc["ir"]["ping"]["offline"] = True
+        self.assertIsNone(self.state()["traffic"]["rx_bps"])
+        self.assertEqual(states()[0][1], "offline")
+        del p._pc["ir"]["ping"]["offline"]
+        p._pc["fr"]["list"]["direction_errors"] = {RID: "member_missing"}
+        self.assertEqual(states()[-1], ("relay", "failed"))
+        action = p.API["directional-action"]
+        initial = self.remote["ir"][RID]
+        old = args()
+        action(args(action="rebuild"))
+        self.assertEqual(states()[0][1], "pending")
+        self.poll()
+        self.assertNotEqual(initial, self.remote["ir"][RID])
+        self.assertEqual([s for _, s in states()], ["applied"] * 3)
+        with self.assertRaises(p.Bad):
+            action(dict(old, action="disable"))
+        action(args(action="disable"))
+        self.assertTrue(self.state()["paused"])
+        self.assertEqual(states()[0][1], "pending")
+        self.poll()
+        self.assertEqual(states()[0][1], "applied")
+        self.assertFalse(any(self.remote.values()))
+        self.assertIsNone(self.state()["traffic"]["tx_bps"])
+        with self.assertRaises(p.Bad):
+            p.API["directional-check"](args())
+        action(args(action="enable"))
+        self.poll()
+        self.assertTrue(all(self.remote.values()))
+        action(args(action="reset"))
+        self.assertEqual(self.state()["traffic"]["tx_total"], 0)
+        save(args(delete=True))
+        self.assertNotIn(dev, p._tf_read("ir"))
+
+    def test_traffic_survives_ingress_changes_and_node_counter_resets(self):
+        save = p.API["directional-set"]
+        save(self.request())
+        dev = "dt" + RID
+        for nid, delta in (("ir", 300), ("de", 500)):
+            for t, raw in enumerate([20, 20 + delta, 0, 70], 1):
+                p._tf_ingest(nid, {dev: [0, raw]}, 1, t)
+        self.assertEqual(self.state()["traffic"]["tx_total"], 370)
+        save(self.request(ingress="de", revision=self.state()["revision"]))
+        self.assertEqual(self.state()["traffic"]["tx_total"], 940)
+        save(self.request(ingress="ir", revision=self.state()["revision"]))
+        self.assertEqual(self.state()["traffic"]["tx_total"], 940)
 
     def test_api_rejects_conflicts_and_unpinnable_edges(self):
         save = p.API["directional-set"]

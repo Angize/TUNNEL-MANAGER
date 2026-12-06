@@ -175,6 +175,7 @@ function Shell() {
           proxies: num(s.proxies),
           links: num(s.links),
           portfw: num(s.portfw),
+          directional: num(s.directional),
           core: num(s.core),
           log_count: num(s.log_count),
         },

@@ -142,3 +142,13 @@
 body.reord-on .lpager {
   overflow-x: hidden;
 }
+
+@media (max-width: 520px) {
+  .lseg:has(> button:nth-of-type(4)) button {
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 1px;
+    min-height: 46px;
+    font-size: clamp(10px, 2.8vw, 12.5px);
+  }
+}

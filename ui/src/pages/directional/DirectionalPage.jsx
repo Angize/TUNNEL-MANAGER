@@ -8,17 +8,18 @@ import { confirmBox } from '../../lib/dialog.js'
 import { postError, readError } from '../../lib/errors.js'
 import { LTR_TEXT } from '../../lib/form.js'
 import { useActs } from '../../state/ActsContext.jsx'
-import { hostAddress } from '../../lib/subnet.js'
 import useBusy from '../../lib/useBusy.js'
 import CoreFormModal from '../core/form/CoreFormModal.jsx'
-import TunnelCreateModal from './TunnelCreateModal.jsx'
+import TunnelCreateModal from '../tunnels/TunnelCreateModal.jsx'
 
-const other = (path, node) => !path ? '' : path.a_node === node ? path.b_node : path.b_node === node ? path.a_node : ''
-const at = (data, id) => data.nodes.find(n => n.id === id)?.name || id
-
-function carrier(path, from) {
-  return path.a_node === from ? path.a_carrier : path.b_carrier
-}
+import RouteCard from './RouteCard.jsx'
+import Toolbar from '../../components/Toolbar.jsx'
+import { hostAddress } from '../../lib/subnet.js'
+import { openCardOnce } from '../../lib/openCards.js'
+import { setPageRefresh } from '../../lib/poll.js'
+import useCardList from '../../lib/useCardList.js'
+import usePageQuery from '../../lib/pageQuery.js'
+import { at, carrier, other, pathIP } from './path.js'
 
 function LanePicker({ title, paths, data, anchor, backwards, value, onChange }) {
   const links = paths.filter(p => other(p, anchor))
@@ -41,36 +42,12 @@ function LanePicker({ title, paths, data, anchor, backwards, value, onChange }) 
       </div>
       <Field label="آی‌پی خارجی و تونل" hint={selected?.edge ? 'لبهٔ مسیر: ' + selected.edge : undefined}>
         <Select value={selected?.id || ''} placeholder="انتخاب آی‌پی و تونل"
-          items={options.map(p => ({ v: p.id, label: '\u2066' + (p.a_node === remote ? p.a_ip : p.b_ip) + '\u2069 · \u2068' + p.name + '\u2069',
-            sub: 'آی‌پی سمت ایران: ' + (p.a_node === anchor ? p.a_ip : p.b_ip) }))}
+          items={options.map(p => ({ v: p.id, label: '\u2066' + pathIP(p, remote) + '\u2069 · \u2068' + p.name + '\u2069',
+            sub: 'آی‌پی سمت ایران: ' + pathIP(p, anchor) }))}
           onChange={onChange} />
       </Field>
     </> : <p className="fldhint">برای این نود هنوز تونلی در دسترس نیست.</p>}
   </fieldset>
-}
-
-function RouteCard({ row, data, byId, busy, onEdit, onRemove }) {
-  const name = key => byId.get(row[key])?.name || 'حذف شده'
-  const failed = row.error || row.failures.length > 0
-  const status = row.error || (row.failures.length ? row.failures.map(f => at(data, f.node) + ' — ' + f.reason).join('، ') :
-    row.pending.length ? 'در انتظار اعمال روی ' + row.pending.map(n => at(data, n)).join('، ') : 'روی نودها اعمال شد')
-  return <section className="direction-record">
-    <div className="direction-heading"><Icon name="route" /><strong><bdi>{at(data, row.ingress)}</bdi></strong>
-      <bdi className="mono">{row.subnet}</bdi></div>
-    <dl className="direction-details">
-      <div><dt>آپلود</dt><dd><bdi>{name('up')}</bdi></dd></div>
-      <div><dt>دانلود</dt><dd><bdi>{name('down')}</bdi></dd></div>
-      {row.via && <div><dt>تونل رابط</dt><dd><bdi>{name('via')}</bdi></dd></div>}
-      <div><dt>مقصد پورت‌فوروارد ایران</dt><dd><bdi className="mono">{hostAddress(row.subnet, 2).split('/')[0]}</bdi></dd></div>
-    </dl>
-    <div className={failed ? 'flderr' : 'fldhint'} role="status">
-      <Icon name={failed ? 'warn' : row.pending.length ? 'clock' : 'check'} />{status}
-    </div>
-    <div className="tbtnrow direction-buttons">
-      <button className="ghost tone" onClick={() => onEdit(row)}><Icon name="pen" />ویرایش</button>
-      <button className="ghost tone tone-del" disabled={busy} onClick={onRemove}><Icon name="trash" />حذف</button>
-    </div>
-  </section>
 }
 
 function emptyRoute() {
@@ -78,7 +55,8 @@ function emptyRoute() {
   return { id, ingress: '', up: '', down: '', via: '', subnet: '', mtu: 1180 }
 }
 
-function DirectionRoutes({ onClose }) {
+export default function DirectionalPage({ active }) {
+  const [query, setQuery] = usePageQuery('directional')
   const [data, setData] = useState(null)
   const [loadError, setLoadError] = useState('')
   const [form, setForm] = useState(null)
@@ -103,10 +81,14 @@ function DirectionRoutes({ onClose }) {
   const editing = Boolean(form)
   useEffect(() => {
     const requestSeq = seq
-    if (!editing) refresh()
-    const timer = editing ? undefined : setInterval(refresh, 6000)
-    return () => { clearInterval(timer); requestSeq.current++ }
-  }, [refresh, editing])
+    if (!active || editing) return undefined
+    refresh()
+    const unregister = setPageRefresh(refresh)
+    return () => {
+      unregister()
+      requestSeq.current++
+    }
+  }, [refresh, editing, active])
 
   useEffect(() => {
     const running = builds.filter(key => acts[key]?.state === 'run')
@@ -127,6 +109,10 @@ function DirectionRoutes({ onClose }) {
     setError('')
     const result = await apiPost('directional-set', row)
     if (!result.ok || !result.d.ok) { setError(postError(result)); return }
+    if (!row.delete) {
+      setQuery('')
+      openCardOnce('dir-' + row.id, row.id + ':' + (row.revision || 'new'))
+    }
     setForm(null)
     if (row.delete) await refresh()
   }
@@ -139,27 +125,49 @@ function DirectionRoutes({ onClose }) {
     setBuilder({ type, ends: needsVia ? { from: exit, to: relay } : null })
   }
   const trackBuild = key => setBuilds(keys => [...keys, key])
+  const term = query.trim().toLowerCase()
+  const matches = data?.routes.filter(row => {
+    if (!term) return true
+    const members = [row.up, row.down, row.via].map(id => byId.get(id)).filter(Boolean)
+    return [row.id, row.subnet, hostAddress(row.subnet, 1), hostAddress(row.subnet, 2), at(data, row.ingress), ...members.flatMap(p =>
+      [p.name, p.subnet, p.edge, p.a_ip, p.b_ip, at(data, p.a_node), at(data, p.b_node), p.a_carrier, p.b_carrier]
+    )].some(value => value?.toLowerCase().includes(term))
+  })
+  const listBox = useRef(null)
+  useCardList(listBox, form || !matches ? null : matches.map(row => row.id), query)
+  if (!active && form) return null
   if (builder?.type === 'core') {
     return <CoreFormModal initialEnds={builder.ends} onDone={trackBuild} onClose={() => setBuilder(null)} />
   }
   if (builder?.type === 'native') {
     return <TunnelCreateModal initialEnds={builder.ends} onCreated={trackBuild} onClose={() => setBuilder(null)} />
   }
-  return <Modal cls="edit direction-modal" title="مسیرهای جهت‌دار" icon="route" onClose={onClose} footer={form ? <>
+  if (!form) {
+    return <>
+      <div className="tbtnrow"><button className="primary glass" disabled={!data || busy}
+        onClick={() => { setError(''); setForm(emptyRoute()) }}><Icon name="route" />مسیر جدید</button></div>
+      <Toolbar value={query} placeholder="جستجوی مسیر، نود، تونل یا آی‌پی…" onSearch={setQuery} />
+      {(error || loadError) && <p className="flderr" role="alert">{error || loadError}</p>}
+      <div ref={listBox} className="flist">
+        {!data && !loadError && <p className="fldhint" role="status">در حال دریافت مسیرها…</p>}
+        {matches?.map(row => <RouteCard key={row.id} row={row} data={data} byId={byId}
+          stale={Boolean(loadError)} onEdit={() => { setError(''); setForm(row) }} onRemove={() => remove(row)} onRefresh={refresh} />)}
+        {matches?.length === 0 && <div className="card empty muted">{term ? 'مسیری پیدا نشد.' : 'هنوز مسیر جهت‌داری ثبت نشده است.'}</div>}
+      </div>
+    </>
+  }
+  const close = () => { setForm(null); setError('') }
+  return <Modal cls="edit direction-modal" title={form.revision ? 'ویرایش مسیر جهت‌دار' : 'مسیر جهت‌دار جدید'}
+    icon="route" onClose={close} footer={<>
     <button className="primary" disabled={busy || !exit || !relay || (needsVia && !vias.some(p => p.id === via))}
       onClick={guard(() => {
         const selected = { up: form.up, down: form.down, via: needsVia ? via : '' }
         const pins = Object.fromEntries(Object.entries(selected).filter(([, id]) => id).map(([k, id]) => [k, byId.get(id)?.pin]))
         return submit({ id: form.id, revision: form.revision || '', ingress: form.ingress, subnet: form.subnet, mtu: form.mtu, ...selected, pins })
       })}>ثبت مسیر</button>
-    <button className="ghost" disabled={busy} onClick={() => { setForm(null); setError('') }}>بازگشت</button>
-  </> : <button className="primary" disabled={!data || busy} onClick={() => { setError(''); setForm(emptyRoute()) }}>مسیر جدید</button>}>
-    {(error || loadError) && <div className="flderr" role="alert"><Icon name="warn" />{error || loadError}</div>}
-    {!data ? <p className="fldhint" role="status">در حال دریافت مسیرها…</p> : !form ? <>
-      {!data.routes.length && <p className="direction-empty">برای ساخت مسیر، تونل آپلود و تونل دانلود را انتخاب کنید.</p>}
-      {data.routes.map(row => <RouteCard key={row.id} row={row} data={data} byId={byId} busy={busy}
-        onEdit={value => { setError(''); setForm(value) }} onRemove={guard(() => remove(row))} />)}
-    </> : <>
+    <button className="ghost" disabled={busy} onClick={close}>بازگشت</button>
+  </>}>
+    {error && <div className="flderr" role="alert"><Icon name="warn" />{error}</div>}
       <Field label="نود ورودی ایران" first><Select value={form.ingress} placeholder="انتخاب نود ایران"
         items={data.nodes.map(n => ({ v: n.id, label: n.name }))}
         onChange={v => edit({ ingress: v, up: '', down: '', via: '' })} /></Field>
@@ -187,12 +195,5 @@ function DirectionRoutes({ onClose }) {
         <Field label="اندازهٔ بسته" hint="بر حسب بایت"><input type="number" className="mono" dir="ltr" min="576" max="9000"
           value={form.mtu} onChange={e => edit({ mtu: e.target.value })} /></Field>
       </div>
-    </>}
   </Modal>
-}
-
-export default function DirectionButton() {
-  const [open, setOpen] = useState(false)
-  return <><button className="ghost tone" onClick={() => setOpen(true)}><Icon name="route" />مسیر جهت‌دار</button>
-    {open && <DirectionRoutes onClose={() => setOpen(false)} />}</>
 }

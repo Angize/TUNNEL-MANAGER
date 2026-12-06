@@ -45,6 +45,7 @@ export default function CommandPalette({ dark, onNavigate, onToggleTheme, onClos
       { i: 'cpu', label: T('nav_links') + ' · ' + T('nav_core'), act: () => goto('core') },
       { i: 'link', label: T('nav_links') + ' · ' + T('nav_tunnels'), act: () => goto('tunnels') },
       { i: 'portForward', label: T('nav_links') + ' · ' + T('nav_portfw'), act: () => goto('portfw') },
+      { i: 'route', label: T('nav_links') + ' · ' + T('nav_directional'), act: () => goto('directional') },
       { i: 'list', label: T('nav_logs'), act: () => goto('logs') },
       { i: 'cog', label: T('nav_settings'), act: () => goto('settings') },
       {
