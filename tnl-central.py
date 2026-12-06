@@ -476,7 +476,7 @@ _NODES = _Coll("nodes", tx("نودها", "nodes"))
 _LINKS = _Coll("links", tx("تونل‌ها", "tunnels"))
 _PROXIES = _Coll("proxies", tx("پروکسی‌ها", "proxies"))
 _COLLS = {c.name: c for c in (_NODES, _LINKS, _PROXIES)}
-_HASHES = ("cdn", "cdn_hosts", "directional")
+_HASHES = ("cdn", "cdn_hosts", "directional", "sequences")
 _GROUPS = ("nodes", "links", "proxies", "settings", "pending", "moved", "pforder", *_HASHES)
 K_PFORDER = "tnl:portfw:order"
 
@@ -491,6 +491,7 @@ class _Mirror:
         self.cdn = {}
         self.cdn_hosts = {}
         self.directional = {}
+        self.sequences = {}
         self.bad = frozenset()
 
 
@@ -553,7 +554,7 @@ def _store_read(r, groups):
         elif g == "pforder":
             out[g] = _json_field(K_PFORDER, "", next(res) or "[]", list)
         else:
-            want = dict if g in _HASHES or g == "moved" else list if g == "pending" else None
+            want = int if g == "sequences" else dict if g in _HASHES or g == "moved" else list if g == "pending" else None
             out[g] = {k: _json_field("tnl:" + g, k, v, want) for k, v in next(res).items()}
     return out
 
@@ -673,6 +674,9 @@ class _Tx:
 
     def directional(self, rid, val):
         self.ops.append(("directional", rid, val))
+
+    def sequence(self, key, value):
+        self.ops.append(("sequences", key, value))
 
     def raw(self, fn):
         self.ops.append(("raw", fn))
@@ -10151,7 +10155,7 @@ def _direction_plan(row, links, paths=None):
     exit_node, up_tx, up_rx = leg("up", ingress)
     relay, down_rx, down_tx = leg("down", ingress)
     def plan(role, rx, tx):
-        result = {"role": role, "rx": rx, "tx": tx, "subnet": row["subnet"], "mtu": row["mtu"]}
+        result = {"name": row["name"], "role": role, "rx": rx, "tx": tx, "subnet": row["subnet"], "mtu": row["mtu"]}
         if row.get("generation"):
             result["generation"] = row["generation"]
         return result
@@ -10220,7 +10224,7 @@ def _direction_index():
             paths = {lid: _direction_path(link) for lid, link in links.items()}
         if links is not old_links or routes is not old_routes or nodes is not old_nodes or drift != old_drift:
             by_node, views = {}, {}
-            for rid, row in routes.items():
+            for rid, row in sorted(routes.items(), key=lambda item: int(item[1]["name"][5:])):
                 ends, error = _direction_view(row, links, paths, drift)
                 views[rid] = (ends, error)
                 if row.get("paused"):
@@ -10288,8 +10292,8 @@ def _direction_traffic_nodes(row):
     return {row["ingress"], *row.get("past_ingress", ())}
 
 
-def _direction_traffic(rid, row, active):
-    dev = "dt" + rid
+def _direction_traffic(row, active):
+    dev = row["name"]
     totals = None
     for nid in _direction_traffic_nodes(row):
         sample = _tf_read(nid, (dev,)).get(dev)
@@ -10308,12 +10312,12 @@ def api_directional(d):
     _store_ready()
     paths, routes, _, views = _direction_index()
     rows = []
-    for rid, row in routes.items():
-        ends, error = views[rid]
+    for rid, (ends, error) in views.items():
+        row = routes[rid]
         steps = [_direction_step(rid, nid, plan, row.get("paused")) for nid, plan in ends.items()]
         active = not row.get("paused") and steps and steps[0]["state"] == "applied"
         rows.append(dict(row, id=rid, error=error, steps=steps,
-                         traffic=_direction_traffic(rid, row, active)))
+                         traffic=_direction_traffic(row, active)))
     return {"ok": True, "routes": rows, "paths": list(paths.values()),
             "nodes": [{"id": n["id"], "name": n["name"]} for n in load_nodes()]}
 
@@ -10340,7 +10344,7 @@ def _direction_test(d, speed):
         server = get_node(exit_id)
         if not server:
             raise _no_node()
-        args = {"id": rid, "name": "dt" + rid}
+        args = {"id": rid, "name": row["name"]}
         result = _speed_between(server, node, dict(args, plan=ends[exit_id]), dict(args, plan=ends[node["id"]]))
     else:
         result = node_call(node, "directional-check", "POST", {"id": rid, "plan": ends[node["id"]]}, timeout=8)
@@ -10361,6 +10365,9 @@ def api_directional_set(d):
     if not re.fullmatch("[0-9a-f]{12}", rid):
         raise Bad("direction_id", "شناسهٔ مسیر معتبر نیست.")
     with _reg_lock:
+        uncertain = _M.bad.intersection(("directional", "sequences"))
+        if uncertain:
+            _store_resync(uncertain)
         old = _M.directional.get(rid)
         if d.get("delete") is True:
             row = None
@@ -10376,7 +10383,14 @@ def api_directional_set(d):
             if not isinstance(supplied, dict):
                 raise Bad("direction_pin", "انتخاب مسیرهای آپلود و دانلود را بررسی کنید.")
             row["pins"] = {k: str(supplied.get(k, "")) for k in ("up", "down", "via") if row[k]}
-            row.update(subnet=str(net), mtu=mtu, generation=(old or {}).get("generation", ""),
+            if old:
+                name = old["name"]
+            else:
+                number = _M.sequences.get("route", 0) + 1
+                if number > 999999999:
+                    raise Bad("direction_limit", "شماره‌های قابل استفاده برای نام مسیر تمام شده‌اند.")
+                name = f"route{number}"
+            row.update(name=name, subnet=str(net), mtu=mtu, generation=(old or {}).get("generation", ""),
                        paused=bool((old or {}).get("paused")))
             if old:
                 past = _direction_traffic_nodes(old) - {row["ingress"]}
@@ -10393,10 +10407,12 @@ def api_directional_set(d):
         if row is not None:
             row["revision"] = secrets.token_hex(8)
         with store_tx() as t:
+            if row is not None and old is None:
+                t.sequence("route", number)
             t.directional(rid, row)
         if row is None and old:
             for nid in _direction_traffic_nodes(old):
-                _tf_forget(nid, ("dt" + rid,))
+                _tf_forget(nid, (old["name"],))
     return {"ok": True}
 
 
@@ -10409,7 +10425,7 @@ def api_directional_action(d):
             raise Bad("direction_stale", "مسیر تغییر کرده یا حذف شده است. فهرست را تازه کنید.")
         if action == "reset":
             for nid in _direction_traffic_nodes(row):
-                _tf_reset(nid, ("dt" + rid,))
+                _tf_reset(nid, (row["name"],))
             return {"ok": True}
         if action not in ("enable", "disable", "rebuild"):
             raise Bad("direction_action", "عملیات مسیر معتبر نیست.")

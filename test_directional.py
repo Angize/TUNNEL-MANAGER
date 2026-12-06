@@ -1,4 +1,5 @@
 import importlib.util
+from concurrent.futures import ThreadPoolExecutor
 import itertools
 from pathlib import Path
 import unittest
@@ -83,11 +84,34 @@ class Directional(unittest.TestCase):
     def state(self):
         return p.API["directional"]({})["routes"][0]
 
+    def test_names_are_allocated_once_and_not_reused_after_delete_or_restart(self):
+        save = p.API["directional-set"]
+        req = self.request(name="route99")
+        with self.assertRaises(p.Bad):
+            save(dict(req, pins={}))
+        requests = [dict(req, id=f"{n:012x}") for n in range(10)]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(save, requests + requests))
+        rows = p.API["directional"]({})["routes"]
+        self.assertEqual([row["name"] for row in rows], [f"route{n}" for n in range(1, 11)])
+        newest = next(r for r in rows if r["name"] == "route10")
+        save(dict(id=newest["id"], delete=True, revision=newest["revision"]))
+        self.store.rows["tnl:directional"] = dict(reversed(self.store.rows["tnl:directional"].items()))
+        p._M.sequences, p._M.directional = {}, {}
+        p._store_publish(p._store_read(self.store, ["directional", "sequences"]))
+        save(req)
+        self.poll()
+        self.assertEqual(p._M.directional[RID]["name"], "route11")
+        self.assertEqual(self.remote["de"][RID]["name"], "route11")
+        self.assertEqual([r["name"] for r in p.API["directional"]({})["routes"]],
+                         [f"route{n}" for n in (*range(1, 10), 11)])
+
     def test_create_edit_recover_suspend_and_delete_through_poll(self):
         save = p.API["directional-set"]
         req = self.request()
         save(req)
         rev = self.state()["revision"]
+        self.assertEqual(self.state()["name"], "route1")
         self.assertEqual(self.state()["subnet"], "10.240.0.0/30")
         with self.assertRaises(p.Bad) as overlap, p.store_tx() as transaction:
             transaction.put(p._LINKS, link("concurrent", "ir", "de", 33, subnet="10.240.0.0/30"))
@@ -167,8 +191,10 @@ class Directional(unittest.TestCase):
             speed = p.API["directional-speed"](args())
             self.assertEqual((speed["from"], speed["to"], speed["up_mbit"], speed["down_mbit"]), ("ir", "de", 40, 75))
         self.assertEqual([x[:2] for x in calls], [("ir", "directional-check"), ("de", "speedtest"), ("ir", "speedtest")])
+        self.assertEqual([x[2]["name"] for x in calls[1:]], ["route1", "route1"])
+        self.assertTrue(all(x[2]["plan"]["name"] == "route1" for x in calls))
         self.assertEqual(calls[-1][2]["peer_ip"], "10.240.0.2")
-        dev = "dt" + RID
+        dev = "route1"
         for nid in ("ir", "de", "fr"):
             for t, val in [(10, 0), (12, 200)]:
                 net = {dev: [val, val * 2], "up": [99999 * val, val]}
@@ -211,7 +237,7 @@ class Directional(unittest.TestCase):
     def test_traffic_survives_ingress_changes_and_node_counter_resets(self):
         save = p.API["directional-set"]
         save(self.request())
-        dev = "dt" + RID
+        dev = "route1"
         for nid, delta in (("ir", 300), ("de", 500)):
             for t, raw in enumerate([20, 20 + delta, 0, 70], 1):
                 p._tf_ingest(nid, {dev: [0, raw]}, 1, t)
