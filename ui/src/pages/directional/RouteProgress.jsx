@@ -1,7 +1,7 @@
 import { InstallReport } from '../nodes/InstallProgress.jsx'
 import { at } from './path.js'
 
-const nodeRoles = { entry: 'ورودی', exit: 'خروجی', relay: 'رابط برگشت' }
+const nodeRoles = { entry: 'ورودی', exit: 'خروجی', relay: 'رابط' }
 const stepStates = {
   pending: ['wait', 'در انتظار گزارش نود'],
   sending: ['run', 'در حال ارسال تنظیمات'],

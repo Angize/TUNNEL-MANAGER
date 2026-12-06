@@ -89,12 +89,14 @@ class ResponsivePanel(unittest.TestCase):
 
     def test_directional_carrier_ip_and_transit_are_submitted_from_the_form(self):
         self.resize(390, 844)
-        nodes = [{"id": n, "name": label} for n, label in (("i", "ایران"), ("a", "خارج یک"), ("b", "خارج دو"))]
-        def link(rid, a, b, ip, kind):
+        nodes = [{"id": n, "name": label} for n, label in (("i", "DE01"), ("a", "SHATEL"), ("b", "RESP-1"))]
+        def link(rid, a, b, ip, a_carrier, b_carrier):
             return dict(id=rid, name=rid, a_node=a, b_node=b, a_ip="192.0.2.1", b_ip=ip, fixed=True, pin=rid,
-                        a_carrier="RAW · GRE" if kind == "gre" else kind.upper(), b_carrier=kind.upper())
-        paths = [link("core1", "i", "a", "192.0.2.2", "gre"), link("core2", "i", "a", "192.0.2.3", "tcp"),
-                 link("core3", "i", "b", "192.0.2.4", "tcp"), link("core4", "a", "b", "192.0.2.4", "udp")]
+                        a_carrier=a_carrier, b_carrier=b_carrier)
+        paths = [link("core1", "i", "a", "192.0.2.2", "RAW · ESP", "RAW · ICMP"),
+                 link("core2", "i", "a", "192.0.2.3", "TCP", "TCP"),
+                 link("core40", "i", "b", "192.0.2.4", "RAW · AH", "RAW · SCTP"),
+                 link("core4", "a", "b", "192.0.2.4", "UDP", "UDP")]
         rows, submitted = [], []
         self.page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=rows, nodes=nodes, paths=paths)))
         def save(route):
@@ -111,12 +113,25 @@ class ResponsivePanel(unittest.TestCase):
         def pick(scope, label, name):
             scope.get_by_label(label, exact=True).click()
             self.page.get_by_role("radio", name=name, exact=True).click()
-        pick(self.page, "نود ورودی ایران", "ایران")
-        up, down = self.page.locator("fieldset.direction-lane").all()
-        pick(up, "نود خارجی", "خارج یک")
-        pick(down, "نود خارجی", "خارج دو")
+        dialog = self.page.get_by_role("dialog")
+        expect(dialog.get_by_label("نود ورودی", exact=True)).to_contain_text("انتخاب نود ورودی")
+        pick(dialog, "نود ورودی", "SHATEL")
+        expect(dialog.get_by_role("group", name="دانلود از SHATEL", exact=True)).to_be_visible()
+        expect(dialog.get_by_role("group", name="آپلود به SHATEL", exact=True)).to_be_visible()
+        pick(dialog, "نود ورودی", "DE01")
+        download = dialog.get_by_role("group", name="دانلود از DE01", exact=True)
+        upload = dialog.get_by_role("group", name="آپلود به DE01", exact=True)
+        pick(download, "نود مقصد", "SHATEL")
+        pick(upload, "نود مبدأ", "RESP-1")
+        expect(download.get_by_label("کریر", exact=True)).to_have_text("RAW · ESP")
+        expect(upload.get_by_label("کریر", exact=True)).to_have_text("RAW · SCTP")
+        upload.get_by_label("آی‌پی مبدأ و تونل").click()
+        expect(dialog.get_by_role("radio").filter(has_text="core40")).to_contain_text("آی‌پی DE01 · 192.0.2.1")
+        self.page.keyboard.press("Escape")
+        if folder := os.environ.get("TNL_FIX_SHOTS"):
+            dialog.screenshot(path=str(Path(folder) / "route-node-labels.png"))
         self.page.get_by_label("شبکهٔ داخلی مسیر").fill("10.242.4.0/30")
-        expect(self.page.get_by_label("تونل بین دو نود خارجی")).to_contain_text("core4")
+        expect(self.page.get_by_label("تونل رابط")).to_contain_text("core4")
         self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"))
         if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
             self.page.screenshot(path=str(Path(folder) / "direction-mobile.png"))
@@ -131,11 +146,14 @@ class ResponsivePanel(unittest.TestCase):
         self.click_route_action(card, "تست سرعت مسیر")
         result = card.get_by_role("status")
         expect(result.locator(".chh")).to_contain_text("سرعت مسیر")
-        expect(result.locator(".chl").nth(0)).to_contain_text("42 Mbps")
-        expect(result.locator(".chl").nth(1)).to_contain_text("21 Mbps")
+        expect(result.locator(".chl").nth(0)).to_contain_text("21 Mbps")
+        expect(result.locator(".chl").nth(1)).to_contain_text("42 Mbps")
         expect(result).not_to_contain_text("بی‌پاسخ 20٪")
-        expect(card.get_by_label("ترافیک مسیر")).to_contain_text("1.2 Mbps")
-        expect(card.get_by_label("ترافیک مسیر")).to_contain_text("1.00 GB")
+        traffic = card.get_by_label("ترافیک مسیر")
+        expect(traffic.locator(":scope > .din")).to_contain_text("24 Kbps")
+        expect(traffic.locator(":scope > .dout")).to_contain_text("1.2 Mbps")
+        expect(traffic.locator(".tot .din")).to_contain_text("11.7 KB")
+        expect(traffic.locator(".tot .dout")).to_contain_text("1.00 GB")
         for width in (320, 390, 1280):
             self.resize(width, 844)
             expect(card.get_by_role("button", name="تست سرعت مسیر")).to_be_visible()
@@ -151,13 +169,13 @@ class ResponsivePanel(unittest.TestCase):
                     return r && r.left >= 0 && r.right <= innerWidth + 1
                 }""")
                 self.page.screenshot(path=str(Path(folder) / f"route-card-{width}.png"))
-        self.assertEqual([submitted[0][k] for k in ("ingress", "up", "down", "via")], ["i", "core1", "core3", "core4"])
-        self.assertEqual(submitted[0]["pins"], {"up": "core1", "down": "core3", "via": "core4"})
+        self.assertEqual([submitted[0][k] for k in ("ingress", "up", "down", "via")], ["i", "core1", "core40", "core4"])
+        self.assertEqual(submitted[0]["pins"], {"up": "core1", "down": "core40", "via": "core4"})
         self.page.get_by_role("button", name="ویرایش", exact=True).filter(visible=True).click()
-        pick(down, "نود خارجی", "خارج یک")
-        pick(down, "کریر", "TCP")
-        expect(down.get_by_label("آی‌پی خارجی و تونل")).to_contain_text("192.0.2.3")
-        self.assertEqual(self.page.get_by_label("تونل بین دو نود خارجی").count(), 0)
+        pick(upload, "نود مبدأ", "SHATEL")
+        pick(upload, "کریر", "TCP")
+        expect(upload.get_by_label("آی‌پی مبدأ و تونل")).to_contain_text("192.0.2.3")
+        self.assertEqual(self.page.get_by_label("تونل رابط").count(), 0)
         self.resize(1280, 850)
         if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
             self.page.screenshot(path=str(Path(folder) / "direction-desktop.png"))
@@ -167,7 +185,7 @@ class ResponsivePanel(unittest.TestCase):
                          ["i", "core1", "core2", "", "rev"])
         legs = card.locator(".route-leg")
         expect(legs).to_have_count(2)
-        self.assertEqual(legs.locator(".tnn").all_text_contents(), ["ایران", "خارج یک", "خارج یک", "ایران"])
+        self.assertEqual(legs.locator(".tnn").all_text_contents(), ["DE01", "SHATEL", "SHATEL", "DE01"])
         self.assertEqual(legs.locator(".tna").all_text_contents(), ["192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.1"])
         card.get_by_role("button", name="حذف", exact=True).click()
         self.page.get_by_role("button", name="حذف مسیر", exact=True).click()
@@ -177,12 +195,15 @@ class ResponsivePanel(unittest.TestCase):
     def test_route_picker_explains_excluded_members_and_distinguishes_an_empty_node(self):
         self.resize(390, 844)
         nodes = [dict(id=n, name=n) for n in ("RESP-01", "DE01", "DE02", "SHATEL", "IR02")]
+        long_name = "DE-" + "west-12." * 7
+        nodes.append(dict(id="long", name=long_name))
         reason = "آی‌پی رفت و برگشت این تونل متفاوت است. مسیر جهت‌دار برای هر نود یک آی‌پی مشترک می‌خواهد."
         def member(name, a, b, explanation=""):
             return dict(id=name, name=name, a_node=a, b_node=b, a_ip="192.0.2.1", b_ip="192.0.2.2",
                         fixed=not explanation, unavailable_reason=explanation, a_carrier="SCTP", b_carrier="AH")
         paths = [member("core40", "RESP-01", "DE01", reason), member("core1", "DE01", "SHATEL"),
                  member("core2", "SHATEL", "DE02"), member("bridge42", "DE01", "DE02", "چرخش آی‌پی روی این تونل فعال است.")]
+        paths.append(member("long-member", "long", "DE02"))
         self.page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=[], paths=paths, nodes=nodes)))
         self.page.locator(".tabbar button").nth(2).click()
         self.page.locator(".lseg button").filter(has_text="جهت‌دار").click()
@@ -195,7 +216,7 @@ class ResponsivePanel(unittest.TestCase):
         create.press("Enter")
         dialog = self.page.get_by_role("dialog")
         def select_node(name):
-            dialog.get_by_label("نود ورودی ایران").click()
+            dialog.get_by_label("نود ورودی").click()
             self.page.get_by_role("radio", name=name, exact=True).click()
         select_node("RESP-01")
         expect(dialog.get_by_text(reason, exact=False)).to_have_count(1)
@@ -208,12 +229,20 @@ class ResponsivePanel(unittest.TestCase):
         expect(dialog.locator(".direction-lane")).to_have_count(2)
         expect(dialog.locator(".direction-excluded")).to_contain_text("core40")
         select_node("SHATEL")
-        for lane, name in zip(dialog.locator(".direction-lane").all(), ("DE01", "DE02")):
-            lane.get_by_label("نود خارجی").click()
+        for group, label, name in (("دانلود از SHATEL", "نود مقصد", "DE01"), ("آپلود به SHATEL", "نود مبدأ", "DE02")):
+            dialog.get_by_role("group", name=group).get_by_label(label).click()
             self.page.get_by_role("radio", name=name, exact=True).click()
-        expect(dialog.get_by_label("تونل بین دو نود خارجی")).to_be_disabled()
+        expect(dialog.get_by_label("تونل رابط")).to_be_disabled()
         expect(dialog.locator(".direction-bridge")).to_contain_text("bridge42 · چرخش آی‌پی")
         expect(dialog.get_by_role("button", name="ثبت مسیر")).to_be_disabled()
+        self.resize(320, 844)
+        select_node(long_name)
+        for prefix in ("دانلود از ", "آپلود به "):
+            lane = dialog.get_by_role("group", name=prefix + long_name, exact=True)
+            self.assertTrue(lane.locator("legend").evaluate("""e => {
+                const b = e.getBoundingClientRect(), p = e.closest('fieldset').getBoundingClientRect()
+                return b.left >= p.left && b.right <= p.right && e.scrollWidth <= e.clientWidth + 1
+            }"""))
         select_node("IR02")
         expect(dialog.get_by_text("برای این نود هیچ تونلی ثبت نشده است.")).to_be_visible()
         expect(dialog.locator(".direction-excluded")).to_have_count(0)
@@ -257,7 +286,7 @@ class ResponsivePanel(unittest.TestCase):
         card.locator(".chead").press("Enter")
         expect(card.get_by_role("button", name="تست اتصال (پینگ)")).to_be_enabled()
         legs = card.locator(".route-leg")
-        self.assertEqual(legs.locator("h4").all_text_contents(), ["آپلود از ورودی", "دانلود به ورودی"])
+        self.assertEqual(legs.locator("h4").all_text_contents(), ["دانلود از ایران", "آپلود به ایران"])
         self.assertEqual(legs.locator(".tna").all_text_contents(), ["192.0.2.1", "192.0.2.2", "192.0.2.2", "192.0.2.1"])
         self.assertEqual(legs.locator(".ctag").all_text_contents(), ["AH", "ESP"])
         def confirm(name, role="button"):
@@ -329,7 +358,7 @@ class ResponsivePanel(unittest.TestCase):
             for box in route.locator(".hpeers .pn").all():
                 self.assertGreaterEqual(box.evaluate("e => e.offsetWidth"), 24)
             legs = route.get_by_role("region")
-            self.assertEqual(legs.locator("h4").all_text_contents(), ["آپلود از ورودی", "تونل رابط برگشت", "دانلود به ورودی"])
+            self.assertEqual(legs.locator("h4").all_text_contents(), ["دانلود از DE01", "تونل رابط", "آپلود به DE01"])
             for index, (member, profile, names, ips) in enumerate((
                     ("core1", "RAW · ESP", ["DE01","SHATEL"], ["192.0.2.1","198.51.100.2"]),
                     ("native41", "GRE", ["SHATEL","RESP-01"], ["198.51.100.5","203.0.113.6"]),
@@ -385,8 +414,8 @@ class ResponsivePanel(unittest.TestCase):
         expect(diagnostics(core, "تستِ پینگ").locator(".chh")).to_have_text("اتصال برقرار")
         baseline = diagnostics(core, "تستِ سرعتِ خودِ تونل")
         expect(baseline.locator(".chl").first).to_contain_text("42 Mbps")
-        rates = baseline.locator(".chl").all_text_contents()
-        method = baseline.locator(".chh .muted").inner_text()
+        expect(baseline.locator(".chl").last).to_contain_text("21 Mbps")
+        expect(baseline.locator(".chh .muted")).to_contain_text("2 جریانِ آپلود · 3 جریانِ دانلود")
         seg.nth(3).click()
         ping = diagnostics(route, "تست اتصال (پینگ)")
         expect(ping.locator(".chh")).to_have_text("اتصال برقرار")
@@ -396,8 +425,9 @@ class ResponsivePanel(unittest.TestCase):
             ping.evaluate("e => e.scrollIntoView({block:'center', behavior:'instant'})")
             ping.screenshot(path=str(Path(folder) / "ping.png"))
         speed = diagnostics(route, "تست سرعت مسیر")
-        expect(speed.locator(".chh .muted")).to_have_text(method)
-        self.assertEqual(speed.locator(".chl").all_text_contents(), rates)
+        expect(speed.locator(".chh .muted")).to_contain_text("3 جریانِ آپلود · 2 جریانِ دانلود")
+        expect(speed.locator(".chl").first).to_contain_text("21 Mbps")
+        expect(speed.locator(".chl").last).to_contain_text("42 Mbps")
         expect(speed).to_contain_text("زمان تست")
         if folder := os.environ.get("TNL_ROUTE_RESULT_SHOTS"):
             speed.evaluate("e => e.scrollIntoView({block:'center', behavior:'instant'})")
@@ -409,8 +439,8 @@ class ResponsivePanel(unittest.TestCase):
         sample["up_mbit"] = 0
         self.click_route_action(route, "تست سرعت مسیر")
         failed = route.get_by_role("alert")
-        expect(failed.locator(".chl").last).to_contain_text("0 bps")
-        expect(failed.locator(".chl").first).to_contain_text("42 Mbps")
+        expect(failed.locator(".chl").first).to_contain_text("0 bps")
+        expect(failed.locator(".chl").last).to_contain_text("42 Mbps")
 
 
         self.resize(390, 844)
@@ -486,10 +516,10 @@ class ResponsivePanel(unittest.TestCase):
         def choose(scope, field, name):
             scope.get_by_label(field, exact=True).click()
             self.page.get_by_role("radio", name=name, exact=True).click()
-        choose(modal, "نود ورودی ایران", "IR")
+        choose(modal, "نود ورودی", "IR")
         up, down = modal.locator("fieldset").all()
-        choose(up, "نود خارجی", "DE02")
-        choose(down, "نود خارجی", "DE01")
+        choose(up, "نود مقصد", "DE02")
+        choose(down, "نود مبدأ", "DE01")
         subnet = modal.get_by_label("شبکهٔ داخلی مسیر")
         subnet.fill("10.241.8.0/30")
         for selector in (".msticky h3", "legend", ".fld label", ".fld .msbtn", ".fldhint", ".mfoot button"):
@@ -503,8 +533,8 @@ class ResponsivePanel(unittest.TestCase):
             with self.subTest(native=native):
                 source, target = ("DE01", "DE02") if native else ("DE02", "DE01")
                 if native:
-                    choose(up, "نود خارجی", source)
-                    choose(down, "نود خارجی", target)
+                    choose(up, "نود مقصد", source)
+                    choose(down, "نود مبدأ", target)
                 button = modal.get_by_role("button", name="ساخت تونل سیستمی" if native else "ساخت تونل هسته")
                 button.click()
                 client = modal.get_by_label("نودِ مبدأ" if native else "نودِ کلاینت", exact=True)
@@ -528,7 +558,7 @@ class ResponsivePanel(unittest.TestCase):
                 rid = "bridge-" + payload["type"]
                 paths.append(path(rid, source, target))
                 acts["new:" + payload["type"]].update(state="done", link=rid)
-                via = modal.get_by_label("تونل بین دو نود خارجی", exact=True)
+                via = modal.get_by_label("تونل رابط", exact=True)
                 if not native:
                     expect(via).to_contain_text(rid)
                 else:

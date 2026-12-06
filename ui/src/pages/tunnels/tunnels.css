@@ -383,6 +383,8 @@
 }
 
 .direction-lane legend {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
   margin-inline-start: -2px;
   padding-inline: 5px;
   font-size: 13px;
@@ -390,7 +392,7 @@
   color: var(--acc-tx);
 }
 
-.direction-lane.down legend {
+.direction-lane.download legend {
   color: var(--gold-tx);
 }
 

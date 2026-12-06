@@ -14,7 +14,7 @@ import { toast } from '../../lib/toast.js'
 import { useActionBusy } from '../../lib/useBusy.js'
 import { TunnelEndContent } from '../tunnels/TunnelEndpoints.jsx'
 import TunnelTraffic from '../tunnels/TunnelTraffic.jsx'
-import { at, carrier, other, pathIP } from './path.js'
+import { at, carrier, laneHeading, other, pathIP } from './path.js'
 import { nodeState, RouteProgress } from './RouteProgress.jsx'
 import './directional.css'
 
@@ -30,7 +30,7 @@ function RouteLane({ lane, data, stateFor, details }) {
     </div>
   }
 
-  return <section className={'tnnode route-leg ' + lane.key} aria-label={label}>
+  return <section className={'tnnode route-leg ' + icon} aria-label={label}>
     <div className="route-leg-head">
       <h4><Icon name={icon} />{label}</h4>
       {path ? <bdi className="route-member">{path.name}</bdi> : <span className="flderr">تونل عضو حذف شده است</span>}
@@ -46,6 +46,25 @@ function RouteLane({ lane, data, stateFor, details }) {
       {path.edge && <span>آی‌پی لبه <CopyValue text={path.edge} /></span>}
     </div>}
   </section>
+}
+
+function trafficViewedFromPeer(ingress) {
+  return ingress && {
+    rx_bps: ingress.tx_bps,
+    tx_bps: ingress.rx_bps,
+    rx_total: ingress.tx_total,
+    tx_total: ingress.rx_total,
+  }
+}
+
+function speedViewedFromPeer({ secs, up_mbit, down_mbit, up_streams, down_streams }) {
+  return speedResult({
+    secs,
+    down_mbit: up_mbit,
+    up_mbit: down_mbit,
+    down_streams: up_streams,
+    up_streams: down_streams,
+  }, 'سرعت مسیر', 'سرعت هر جهت بر اساس حجم دریافتی در مقصد همان جهت است.')
 }
 
 function pingResult({ received, sent, rtt_ms }) {
@@ -82,10 +101,11 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
   const toggle = row.paused ? 'enable' : 'disable'
   const toggleLabel = row.paused ? 'روشن کردن مسیر' : 'توقف مسیر'
   const message = result?.revision === row.revision ? result?.message : null
+  const ingressName = at(data, row.ingress)
   const lanes = [
-    { key: 'up', label: 'آپلود از ورودی', icon: 'upload', path: up, from: row.ingress, to: exit },
-    ...(row.via ? [{ key: 'via', label: 'تونل رابط برگشت', icon: 'route', path: via, from: exit, to: relay }] : []),
-    { key: 'down', label: 'دانلود به ورودی', icon: 'download', path: down, from: relay, to: row.ingress },
+    { key: 'up', ...laneHeading(ingressName, false), path: up, from: row.ingress, to: exit },
+    ...(row.via ? [{ key: 'via', label: 'تونل رابط', icon: 'route', path: via, from: exit, to: relay }] : []),
+    { key: 'down', ...laneHeading(ingressName, true), path: down, from: relay, to: row.ingress },
   ]
 
   async function run(action) {
@@ -103,7 +123,7 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
     }
     if (test) {
       const verdict = action === 'speed'
-        ? speedResult(response.d, 'سرعت مسیر', 'سرعت هر جهت بر اساس حجم دریافتی در مقصد همان جهت است.')
+        ? speedViewedFromPeer(response.d)
         : pingResult(response.d)
       show({ ...verdict, time: Date.now() })
     } else await onRefresh()
@@ -114,7 +134,7 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
   const head = <div className="hmain"><div className="hrow1">
     <bdi className="hname" title={row.subnet}>{row.subnet}</bdi>
     <span className={'ctag route-status' + (stale ? '' : failed ? ' bad' : testable ? ' ok' : '')}>{status}</span>
-    <span className="hpeers"><span className={'sdot ' + entry.kind} title={entry.title} />ورودی <bdi className="pn" title={at(data, row.ingress)}>{at(data, row.ingress)}</bdi></span>
+    <span className="hpeers"><span className={'sdot ' + entry.kind} title={entry.title} />ورودی <bdi className="pn" title={ingressName}>{ingressName}</bdi></span>
   </div></div>
   const control = <button type="button" className={'tsw' + (row.paused ? '' : ' on') + (busy === toggle ? ' busy' : '')}
     role="switch" aria-checked={!row.paused} aria-busy={busy === toggle} aria-label={toggleLabel} title={toggleLabel}
@@ -132,7 +152,7 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
         <div><dt>اندازهٔ بسته</dt><dd>{row.mtu} بایت</dd></div>
       </>}
     </dl>
-    <TunnelTraffic value={row.traffic} live={!stale && row.traffic?.rx_bps != null}
+    <TunnelTraffic value={trafficViewedFromPeer(row.traffic)} live={!stale && row.traffic?.rx_bps != null}
       label="ترافیک مسیر" unavailable="نرخ لحظه‌ای در دسترس نیست" />
     <div className="nact iconly">
       {act('check', 'تست اتصال (پینگ)', 'probe', 'ok', !testable)}

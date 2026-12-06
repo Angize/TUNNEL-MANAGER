@@ -21,14 +21,16 @@
 }
 .route-leg-head { flex-wrap: wrap; }
 .route-leg-head h4 {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
   margin: 0;
   margin-inline-end: auto;
   font-size: 13px;
 }
 .route-leg-head h4 .ic { width: 15px; height: 15px; }
-.route-leg.up h4 { color: var(--acc-tx); }
-.route-leg.down h4 { color: var(--ok-tx); }
-.route-leg.via h4 { color: var(--gold-tx); }
+.route-leg.upload h4 { color: var(--acc-tx); }
+.route-leg.download h4 { color: var(--ok-tx); }
+.route-leg.route h4 { color: var(--gold-tx); }
 .route-member {
   color: var(--sub);
   font-size: 12px;

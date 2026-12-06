@@ -19,7 +19,7 @@ import { openCardOnce } from '../../lib/openCards.js'
 import { setPageRefresh } from '../../lib/poll.js'
 import useCardList from '../../lib/useCardList.js'
 import usePageQuery from '../../lib/pageQuery.js'
-import { at, carrier, other, pathIP } from './path.js'
+import { at, carrier, laneHeading, other, pathIP } from './path.js'
 
 function UnavailablePaths({ paths, bridge = false }) {
   const blocked = paths.filter(p => !p.fixed)
@@ -30,27 +30,29 @@ function UnavailablePaths({ paths, bridge = false }) {
   </div>
 }
 
-function LanePicker({ title, links, data, anchor, backwards, value, onChange }) {
+function LanePicker({ links, data, anchor, towardIngress, value, onChange }) {
   const selected = links.find(p => p.id === value)
   const remote = other(selected, anchor)
-  const family = p => carrier(p, backwards ? other(p, anchor) : anchor)
+  const ingressName = at(data, anchor)
+  const { label, icon } = laneHeading(ingressName, towardIngress)
+  const family = p => carrier(p, towardIngress ? other(p, anchor) : anchor)
   const candidates = links.filter(p => other(p, anchor) === remote)
   const families = [...new Set(candidates.map(family))]
   const options = candidates.filter(p => selected && family(p) === family(selected))
-  return <fieldset className={'direction-lane ' + (backwards ? 'down' : 'up')}>
-    <legend><span><Icon name={backwards ? 'download' : 'upload'} />{title}</span></legend>
+  return <fieldset className={'direction-lane ' + icon}>
+    <legend><span><Icon name={icon} />{label}</span></legend>
     <div className="grid2">
-      <Field label="نود خارجی" first><Select value={remote} placeholder="انتخاب نود"
+      <Field label={towardIngress ? 'نود مبدأ' : 'نود مقصد'} first><Select value={remote} placeholder="انتخاب نود"
         items={[...new Set(links.map(p => other(p, anchor)))].map(v => ({ v, label: at(data, v) }))}
         onChange={v => onChange(links.find(p => other(p, anchor) === v).id)} /></Field>
       <Field label="کریر" first><Select value={selected ? family(selected) : ''} placeholder="انتخاب کریر"
         items={families.map(v => ({ v, label: v }))}
         onChange={v => onChange(candidates.find(p => family(p) === v).id)} /></Field>
     </div>
-    <Field label="آی‌پی خارجی و تونل" hint={selected?.edge ? 'لبهٔ مسیر: ' + selected.edge : undefined}>
+    <Field label={towardIngress ? 'آی‌پی مبدأ و تونل' : 'آی‌پی مقصد و تونل'} hint={selected?.edge ? 'لبهٔ مسیر: ' + selected.edge : undefined}>
       <Select value={selected?.id || ''} placeholder="انتخاب آی‌پی و تونل"
         items={options.map(p => ({ v: p.id, label: '\u2066' + pathIP(p, remote) + '\u2069 · \u2068' + p.name + '\u2069',
-          sub: 'آی‌پی سمت ایران: ' + pathIP(p, anchor) }))}
+          sub: 'آی‌پی ' + ingressName + ' · ' + pathIP(p, anchor) }))}
         onChange={onChange} />
     </Field>
   </fieldset>
@@ -176,21 +178,21 @@ export default function DirectionalPage({ active }) {
     <button className="ghost" disabled={busy} onClick={close}>بازگشت</button>
   </>}>
     {error && <div className="flderr" role="alert"><Icon name="warn" />{error}</div>}
-      <Field label="نود ورودی ایران" first><Select value={form.ingress} placeholder="انتخاب نود ایران"
+      <Field label="نود ورودی" first><Select value={form.ingress} placeholder="انتخاب نود ورودی"
         items={data.nodes.map(n => ({ v: n.id, label: n.name }))}
         onChange={v => edit({ ingress: v, up: '', down: '', via: '' })} /></Field>
       {form.ingress && <>
         {selectable.length > 0 && <>
-          <LanePicker title="آپلود از ایران" data={data} links={selectable} anchor={form.ingress} value={form.up}
+          <LanePicker data={data} links={selectable} anchor={form.ingress} value={form.up}
             onChange={up => edit({ up, via: '' })} />
-          <LanePicker title="دانلود به ایران" data={data} links={selectable} anchor={form.ingress} value={form.down} backwards
+          <LanePicker data={data} links={selectable} anchor={form.ingress} value={form.down} towardIngress
             onChange={down => edit({ down, via: '' })} />
         </>}
         {!connected.length && <p className="fldhint">برای این نود هیچ تونلی ثبت نشده است.</p>}
         <UnavailablePaths paths={connected} />
       </>}
       <div className={needsVia ? "direction-bridge" : undefined}>
-        {needsVia && <Field first label="تونل بین دو نود خارجی" hint={'از ' + at(data, exit) + ' به ' + at(data, relay)}>
+        {needsVia && <Field first label="تونل رابط" hint={'از ' + at(data, exit) + ' به ' + at(data, relay)}>
           <Select value={via} disabled={!vias.length} placeholder={bridges.length ? 'انتخاب تونل رابط' : 'ابتدا یک تونل بین این دو نود بسازید'}
             items={vias.map(p => ({ v: p.id, label: p.name + ' · ' + carrier(p, exit) }))} onChange={v => edit({ via: v })} />
         </Field>}
