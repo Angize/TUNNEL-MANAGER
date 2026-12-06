@@ -1,5 +1,3 @@
-import Icon from '../../components/Icon.jsx'
-import { fmtClock } from '../../lib/num.js'
 import { InstallReport } from '../nodes/InstallProgress.jsx'
 import { at } from './path.js'
 
@@ -36,17 +34,4 @@ export function RouteProgress({ row, data }) {
   const tone = steps.some(s => s.state === 'err') ? 'err' : done === steps.length ? 'ok' : 'run'
   const banner = tone === 'ok' ? (row.paused ? 'روی نودها متوقف شد' : 'روی نودها اعمال شد') : tone === 'err' ? 'مسیر نیاز به بررسی دارد' : 'در انتظار تکمیل مراحل'
   return <InstallReport tone={tone} banner={banner} steps={steps} counter={done + ' از ' + steps.length} />
-}
-
-export function PingResult({ result }) {
-  if (!result) return null
-  const { received, sent, rtt_ms: delay } = result
-  const facts = [
-    received ? received + ' پاسخ از ' + sent : 'بدون پاسخ از ' + sent + ' تلاش',
-    'افت ' + Math.round(100 * (sent - received) / sent) + '٪',
-    delay != null && 'کمترین تأخیر ' + delay + ' میلی‌ثانیه',
-  ].filter(Boolean).join(' · ')
-  return <div className={!received ? 'flderr' : 'fldhint'} role="status">
-    <Icon name="probe" /><span>آخرین تست ({fmtClock(result.time, true)}) · {facts}</span>
-  </div>
 }

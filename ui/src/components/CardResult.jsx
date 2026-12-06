@@ -4,6 +4,7 @@ import { Check, Cross } from './Marks.jsx'
 import RichText from './RichText.jsx'
 import Reveal from './Reveal.jsx'
 import { T } from '../i18n/fa.js'
+import { fmtClock } from '../lib/num.js'
 import useHeightTween from '../lib/useHeightTween.js'
 
 function Body({ message }) {
@@ -22,7 +23,7 @@ function Body({ message }) {
     return (
       <>
         <div className="chh">
-          {message.cls === 'ok' ? <Check /> : <Cross />} {T('speed_done')}{' '}
+          {message.cls === 'ok' ? <Check /> : <Cross />} {message.speed.title}{' '}
           <span className="muted">{message.speed.how}</span>
         </div>
         <div className="chl">
@@ -32,7 +33,7 @@ function Body({ message }) {
           {T('speed_up')}: {'\u2066' + message.speed.up + '\u2069'}
         </div>
         <div className="wrap muted" style={{ marginTop: 6 }}>
-          <RichText text={T('speed_note')} />
+          <RichText text={message.speed.note} />
         </div>
       </>
     )
@@ -50,10 +51,11 @@ export default function CardResult({ message }) {
   useHeightTween(box, message, !!message)
   return (
     <Reveal show={!!message}>
-      <div ref={box} className={'msg' + (message && message.cls ? ' ' + message.cls : '')}>
+      <div ref={box} role={message?.cls === 'err' ? 'alert' : 'status'} className={'msg' + (message && message.cls ? ' ' + message.cls : '')}>
         {message ? (
           <div className="mres" key={JSON.stringify(message)}>
             <Body message={message} />
+            {message.time && <small className="muted">زمان تست <bdi>{fmtClock(message.time, true)}</bdi></small>}
           </div>
         ) : null}
       </div>

@@ -3,10 +3,10 @@ import { apiPost } from './api.js'
 import { postError, translateError } from './errors.js'
 import { askBox } from './dialog.js'
 import { toast } from './toast.js'
-import { fmtRate, num } from './num.js'
+import speedResult from './speedResult.js'
 import { loadRebuild } from '../components/RebuildPicker.jsx'
 import { needsPick, sideText } from '../pages/tunnels/sideHealth.js'
-import { T, TF } from '../i18n/fa.js'
+import { T } from '../i18n/fa.js'
 
 const VIEW_MSG_MS = 4000
 
@@ -71,17 +71,7 @@ export default function useCardActions({ link, onReload, setMessage, withBusy, w
       setMessage({ cls: 'err', text: postError(r) })
       return
     }
-    const d = r.d
-    const up = num(d.up_mbit)
-    const down = num(d.down_mbit)
-    setMessage({
-      cls: up > 0 && down > 0 ? 'ok' : 'err',
-      speed: {
-        how: TF('speed_how', { s: num(d.secs), u: num(d.up_streams), d: num(d.down_streams) }),
-        down: fmtRate(down * 1e6),
-        up: fmtRate(up * 1e6),
-      },
-    })
+    setMessage(speedResult(r.d))
   }
 
   const flip = async () => {

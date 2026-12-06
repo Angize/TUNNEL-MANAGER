@@ -1,19 +1,21 @@
 import { useState } from 'react'
 import AccordionCard from '../../components/AccordionCard.jsx'
 import ActBtn from '../../components/ActBtn.jsx'
+import CardResult from '../../components/CardResult.jsx'
 import CopyValue from '../../components/CopyValue.jsx'
 import Icon from '../../components/Icon.jsx'
 import { apiPost } from '../../lib/api.js'
 import { confirmBox } from '../../lib/dialog.js'
 import { postError } from '../../lib/errors.js'
-import { fmtClock } from '../../lib/num.js'
+import { T } from '../../i18n/fa.js'
+import speedResult from '../../lib/speedResult.js'
 import { hostAddress } from '../../lib/subnet.js'
 import { toast } from '../../lib/toast.js'
 import { useActionBusy } from '../../lib/useBusy.js'
 import { TunnelEndContent } from '../tunnels/TunnelEndpoints.jsx'
 import TunnelTraffic from '../tunnels/TunnelTraffic.jsx'
 import { at, carrier, other, pathIP } from './path.js'
-import { nodeState, RouteProgress, PingResult } from './RouteProgress.jsx'
+import { nodeState, RouteProgress } from './RouteProgress.jsx'
 import './directional.css'
 
 function RouteLane({ lane, data, stateFor, details }) {
@@ -46,6 +48,20 @@ function RouteLane({ lane, data, stateFor, details }) {
   </section>
 }
 
+function pingResult({ received, sent, rtt_ms }) {
+  const ok = received > 0
+  const head = ok && received < sent ? 'اتصال برقرار با پاسخ ناقص' : T(ok ? 'conn_ok' : 'conn_bad')
+  const loss = 'بی‌پاسخ ' + Math.round(100 * (sent - received) / sent) + '٪'
+  return {
+    cls: ok ? 'ok' : 'err',
+    lines: {
+      ok, head,
+      a: received + ' پاسخ از ' + sent + ' تلاش',
+      b: ok && rtt_ms != null ? loss + ' · کمترین تأخیر ' + rtt_ms + ' میلی‌ثانیه' : loss,
+    },
+  }
+}
+
 const confirmAction = {
   reset: ['شمارنده‌های مصرف این مسیر صفر شوند؟', 'صفر کردن مصرف'],
   rebuild: ['مسیر بازسازی شود؟ اتصال هنگام بازسازی موقتاً قطع می‌شود.', 'بازسازی مسیر'],
@@ -55,7 +71,7 @@ const confirmAction = {
 export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, onRefresh }) {
   const [busy, withBusy] = useActionBusy()
   const [details, setDetails] = useState(false)
-  const [results, setResults] = useState({})
+  const [result, setResult] = useState(null)
   const [up, down, via] = [row.up, row.down, row.via].map(id => byId.get(id))
   const exit = other(up, row.ingress), relay = other(down, row.ingress)
   const stateFor = node => nodeState(row.steps.find(s => s.node === node), row.paused, stale)
@@ -65,7 +81,7 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
   const status = stale ? 'بدون گزارش' : failed ? 'خطا' : !complete ? 'در انتظار' : row.paused ? 'خاموش' : 'اعمال شده'
   const toggle = row.paused ? 'enable' : 'disable'
   const toggleLabel = row.paused ? 'روشن کردن مسیر' : 'توقف مسیر'
-  const { ping, speed, error } = results.revision === row.revision ? results : {}
+  const message = result?.revision === row.revision ? result?.message : null
   const lanes = [
     { key: 'up', label: 'آپلود از ورودی', icon: 'upload', path: up, from: row.ingress, to: exit },
     ...(row.via ? [{ key: 'via', label: 'تونل رابط برگشت', icon: 'route', path: via, from: exit, to: relay }] : []),
@@ -75,19 +91,21 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
   async function run(action) {
     if (action === 'delete') { await onRemove(); return }
     if (confirmAction[action] && !await confirmBox(...confirmAction[action])) return
-    setResults(last => last.error ? { ...last, error: '' } : last)
     const test = action === 'check' || action === 'speed'
-    const result = await apiPost(test ? 'directional-' + action : 'directional-action', { id: row.id, revision: row.revision, action })
-    if (!result.ok || !result.d.ok) {
-      const message = postError(result)
-      if (action === toggle) toast(message, 'err')
-      else setResults(last => ({ ...(last.revision === row.revision ? last : {}), revision: row.revision, error: message }))
+    const show = message => setResult({ revision: row.revision, message })
+    if (test) show({ text: action === 'speed' ? 'در حال اندازه‌گیری سرعت مسیر…' : 'در حال بررسی اتصال از نود ورودی…' })
+    const response = await apiPost(test ? 'directional-' + action : 'directional-action', { id: row.id, revision: row.revision, action })
+    if (!response.ok || !response.d.ok) {
+      const text = postError(response)
+      if (action === toggle) toast(text, 'err')
+      else show({ cls: 'err', text })
       return
     }
     if (test) {
-      const field = action === 'check' ? 'ping' : 'speed'
-      const verdict = { ...result.d, time: Date.now() }
-      setResults(last => ({ ...(last.revision === row.revision ? last : {}), revision: row.revision, [field]: verdict }))
+      const verdict = action === 'speed'
+        ? speedResult(response.d, 'سرعت مسیر', 'سرعت هر جهت بر اساس حجم دریافتی در مقصد همان جهت است.')
+        : pingResult(response.d)
+      show({ ...verdict, time: Date.now() })
     } else await onRefresh()
   }
   const act = (key, title, icon, cls, disabled = false) => <ActBtn title={title} icon={icon} cls={cls}
@@ -106,13 +124,15 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
     <div className="route-legs">
       {lanes.map(lane => <RouteLane key={lane.key} lane={lane} data={data} stateFor={stateFor} details={details} />)}
     </div>
-    <div className="route-meta">
-      <span>داخلی ورودی <CopyValue text={hostAddress(row.subnet, 1).split('/')[0]} /></span>
-      <span>مقصد پورت‌فوروارد <CopyValue text={hostAddress(row.subnet, 2).split('/')[0]} /></span>
-      {details && <><span>شبکهٔ داخلی مسیر <CopyValue text={row.subnet} /></span>
-        <span>اندازهٔ بسته <b>{row.mtu}</b> بایت</span></>}
-    </div>
-    <TunnelTraffic flat value={row.traffic} live={!stale && row.traffic?.rx_bps != null}
+    <dl className="route-meta">
+      <div><dt>آی‌پی داخلی ورودی</dt><dd><CopyValue text={hostAddress(row.subnet, 1).split('/')[0]} /></dd></div>
+      <div><dt>مقصد پورت‌فوروارد</dt><dd><CopyValue text={hostAddress(row.subnet, 2).split('/')[0]} /></dd></div>
+      {details && <>
+        <div><dt>شبکهٔ داخلی مسیر</dt><dd><CopyValue text={row.subnet} /></dd></div>
+        <div><dt>اندازهٔ بسته</dt><dd>{row.mtu} بایت</dd></div>
+      </>}
+    </dl>
+    <TunnelTraffic value={row.traffic} live={!stale && row.traffic?.rx_bps != null}
       label="ترافیک مسیر" unavailable="نرخ لحظه‌ای در دسترس نیست" />
     <div className="nact iconly">
       {act('check', 'تست اتصال (پینگ)', 'probe', 'ok', !testable)}
@@ -123,10 +143,7 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
       {act('rebuild', 'بازسازی مسیر', 'rebuild', '', row.paused || !!row.error)}
       {act('delete', 'حذف', 'trash', 'danger')}
     </div>
-    {busy === 'speed' && <p className="fldhint" role="status">در حال اندازه‌گیری سرعت آپلود و دانلود…</p>}
-    {speed && <p className="fldhint" role="status"><span>تست سرعت ({fmtClock(speed.time, true)}) · آپلود <bdi>{speed.up_mbit}</bdi> و دانلود <bdi>{speed.down_mbit}</bdi> مگابیت بر ثانیه</span></p>}
-    <PingResult result={ping} />
-    {error && <p className="flderr" role="alert">{error}</p>}
+    <CardResult message={message} />
     {!stale && (details || !complete) && <RouteProgress row={row} data={data} />}
   </AccordionCard>
 }

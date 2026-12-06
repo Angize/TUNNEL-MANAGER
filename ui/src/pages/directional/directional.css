@@ -51,16 +51,40 @@
 }
 .route-end .tnhead { margin-bottom: 0; }
 .route-end .tna { width: fit-content; max-width: 100%; }
-.route-leg-meta, .route-meta {
+.route-leg-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
   margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--bord);
   font-size: 11px;
   color: var(--sub);
 }
-.route-meta { justify-content: space-between; }
-.route-meta b, .route-leg-meta b { color: var(--tx); }
+.route-leg-meta span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex: 1 1 160px;
+  gap: 6px;
+}
+.route-leg-meta b { color: var(--tx); }
+.route-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin: 12px 0 0;
+  padding-inline: 4px;
+}
+.route-meta dt { color: var(--sub); font-size: 11px; }
+.route-meta dd {
+  margin: 2px 0 0;
+  color: var(--tx);
+  font-size: 13px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.direction-record .ltraf { border-top-style: solid; }
 
 .direction-record { container-type: inline-size; }
 @container (max-width: 339px) {
