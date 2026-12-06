@@ -117,8 +117,8 @@ export default function TransferModal({ node, nodes, filtered, minimized, onMini
   }
   const tunnels = inventory?.sourceTunnels || []
   const selectedIds = new Set(selected)
-  const picked = tunnels.filter(t => selectedIds.has(t.id))
   const eligible = tunnels.filter(t => !t.blocked)
+  const picked = eligible.filter(t => selectedIds.has(t.id))
   async function transfer() {
     setFault(''); setBusy(true)
     setResults(rows => rows || Object.fromEntries(picked.map(t => [t.id,{ status: 'در صف' }])))
@@ -170,7 +170,7 @@ export default function TransferModal({ node, nodes, filtered, minimized, onMini
   return <Modal icon="nodeTransfer" title="انتقال نود" subtitle={<>از نود <bdi>{node.name}</bdi></>} cls="nt-modal" closeLabel={busy ? 'ادامه در پس‌زمینه' : undefined} onClose={busy ? onMinimize : onClose} footer={footer}>
     <StepRail step={step} />
     {step >= 2 && <Route source={node.name} dest={form.name} />}
-    <div className="nt-heading"><h4 tabIndex={-1} ref={title}>{heading}</h4>{step === 2 && <span>{formatNumber(picked.length)} از {formatNumber(tunnels.length)} انتخاب شده</span>}</div>
+    <div className="nt-heading"><h4 tabIndex={-1} ref={title}>{heading}</h4>{step === 2 && <span aria-live="polite">{formatNumber(picked.length)} از {formatNumber(eligible.length)} انتخاب شده</span>}</div>
     {step === 0 && <>
       <div className="grid2">{field('name','نام نود مقصد',{placeholder:'IR-02'})}
         <NodeIpField placeholder="192.0.2.22" value={form.host} error={errors.host} onChange={host => write('host',host)} /></div>
@@ -197,8 +197,8 @@ export default function TransferModal({ node, nodes, filtered, minimized, onMini
         {!!eligible.length && <label className="nt-choice nt-all"><input type="checkbox" checked={eligible.length === picked.length}
           ref={el => { if (el) el.indeterminate = picked.length > 0 && picked.length < eligible.length }}
           onChange={e => setSelected(e.target.checked ? eligible.map(t => t.id) : [])} />انتخاب همه</label>}
-        {tunnels.map(t => <div key={t.id} className="nt-entry"><div className="nt-pickrow"><label className={'nt-choice' + (selectedIds.has(t.id) ? ' chosen' : '')}>
-          <input type="checkbox" disabled={!!t.blocked} checked={selectedIds.has(t.id)} onChange={e => setSelected(ids => e.target.checked ? [...ids,t.id] : ids.filter(id => id !== t.id))} />
+        {tunnels.map(t => <div key={t.id} className="nt-entry"><div className="nt-pickrow"><label className="nt-choice">
+          <input type="checkbox" disabled={!!t.blocked} checked={selectedIds.has(t.id)} onChange={({ target: { checked } }) => setSelected(ids => checked ? [...ids, t.id] : ids.filter(id => id !== t.id))} />
           <div className="nt-grow"><b><bdi>{t.name}</bdi></b><small>{t.blocked || <>نود مقابل <bdi>{t.peer}</bdi></>}</small></div><span className="nt-tag"><bdi>{t.kind}</bdi></span></label><TransferDetails tunnel={t} /></div></div>)}
         {!tunnels.length && <p className="nt-note">تونلی برای انتقال روی مبدأ وجود ندارد.</p>}
       </div>

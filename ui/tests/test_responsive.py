@@ -703,6 +703,92 @@ class ResponsivePanel(unittest.TestCase):
         expect(sky).to_be_visible()
         expect(pulse).not_to_have_attribute("cx", frozen)
 
+    def test_transfer_checkboxes_and_completed_steps(self):
+        page = self.browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, reduced_motion="reduce")
+        self.addCleanup(page.close)
+        page.route(ORIGIN + "**", self.serve)
+        nodes = [dict(self.data["nodes"]["nodes"][0], name="RESP-01", online=True)]
+        page.route("**/api/nodes?*", lambda r: r.fulfill(json={"nodes": nodes}))
+        page.route("**/api/transfer-prepare", lambda r: r.fulfill(json={"ok": True, "job": "transfer-test"}))
+        details = dict(type="core", a_name="RESP-01", b_name="DE01", overlay=["10.1.0.1", "10.1.0.2"])
+        tunnels = [dict(id=k, name=k, kind="core", peer="DE01", blocked=blocked, details=details)
+                   for k, blocked in (("core40", ""), ("core41", ""), ("core42", "از قبل روی مقصد وجود دارد"))]
+        inventory = dict(agent="present", core="present", existing=[], sourceTunnels=tunnels)
+        job = dict(done=True, success=True, steps=[dict(label="آماده", state="ok")], transfer=inventory)
+        page.route("**/api/install-status?*", lambda r: r.fulfill(json=job))
+        sent = []
+        def submit(r):
+            sent.append(r.request.post_data_json)
+            r.fulfill(json={"ok": True})
+        page.route("**/api/transfer-run", submit)
+        page.goto(ORIGIN)
+        page.locator(".tabbar button").nth(1).tap()
+        node = page.locator(".card.node").first
+        node.locator(".chead").click()
+        node.get_by_role("button", name="انتقال نود").click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_placeholder("IR-02").fill("RESP-1")
+        dialog.get_by_placeholder("192.0.2.22").fill("192.0.2.44")
+        dialog.locator("input[type=password]").fill("test")
+        dialog.get_by_role("button", name="آماده‌سازی مقصد").click()
+        dialog.get_by_role("button", name="انتخاب تونل‌ها").click()
+        all_links = dialog.get_by_role("checkbox", name="انتخاب همه")
+        first = dialog.get_by_role("checkbox", name="core40", exact=False)
+        second = dialog.get_by_role("checkbox", name="core41", exact=False)
+        blocked = dialog.get_by_role("checkbox", name="core42", exact=False)
+        clean = dialog.get_by_role("checkbox", name="پاک‌کردن تونل", exact=False)
+        review = dialog.get_by_role("button", name="مرور انتقال")
+        expect(review).to_be_disabled()
+        expect(blocked).to_be_disabled()
+        expect(clean).not_to_be_checked()
+        dialog.get_by_role("button", name="نمایش جزئیات core40").click()
+        expect(first).not_to_be_checked()
+        dialog.get_by_role("button", name="بستن جزئیات core40").click()
+        dialog.locator("label.nt-choice").filter(has_text="core40").click()
+        expect(first).to_be_checked()
+        self.assertTrue(all_links.evaluate("e => e.indeterminate"))
+        expect(all_links).to_have_css("box-shadow", "none")
+        all_links.press("Space")
+        expect(first).to_be_checked()
+        expect(second).to_be_checked()
+        expect(blocked).not_to_be_checked()
+        expect(all_links).to_be_checked()
+        expect(dialog.locator(".nt-heading")).to_contain_text("2 از 2 انتخاب شده")
+        self.assertTrue(all_links.evaluate("e => e.matches(':focus-visible') && getComputedStyle(e).outlineStyle !== 'none'"))
+        all_links.press("Space")
+        expect(review).to_be_disabled()
+        clean.tap()
+        expect(clean).to_be_checked()
+        expect(clean).to_have_css("box-shadow", "none")
+        expect(clean).to_have_css("outline-style", "none")
+        for width, themed in ((390, False), (320, True)):
+            page.set_viewport_size({"width": width, "height": 844})
+            if themed:
+                page.evaluate("document.documentElement.classList.add('dark')")
+            for box in (all_links, first, clean):
+                self.assertEqual(box.evaluate("e => [e.offsetWidth, e.offsetHeight, getComputedStyle(e).padding]"), [20, 20, "0px"])
+            for el in dialog.locator(".nt-steps .done span").all():
+                expect(el).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            contrast = clean.evaluate(r"""e => {
+                const luminance = rgb => rgb.match(/\d+/g).slice(0, 3).map(Number).map(c => {
+                    const v = c / 255
+                    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+                }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+                const css = getComputedStyle(e)
+                const values = [luminance(css.color), luminance(css.backgroundColor)].sort((a, b) => a - b)
+                return (values[1] + 0.05) / (values[0] + 0.05)
+            }""")
+            self.assertGreaterEqual(contrast, 3)
+            self.assertIn("Vazirmatn", dialog.locator(".nt-route strong").first.evaluate("e => getComputedStyle(e).fontFamily"))
+            self.assertTrue(dialog.evaluate("e => e.scrollWidth <= e.clientWidth + 1"))
+            if folder := os.environ.get("TNL_FIX_SHOTS"):
+                dialog.screenshot(path=str(Path(folder) / f"transfer-{width}.png"))
+        first.check()
+        review.click()
+        expect(dialog.get_by_text("نسخهٔ قبلی هر تونل موفق از مبدأ پاک می‌شود.")).to_be_visible()
+        dialog.get_by_role("button", name="شروع انتقال").click()
+        self.assertEqual(sent, [dict(job="transfer-test", links=["core40"], clean=True)])
+
     def test_resource_dials_fit_inside_phone_cards(self):
         self.resize(320, 568)
         gauges = self.page.locator(".gauge")
