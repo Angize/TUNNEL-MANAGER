@@ -2,9 +2,13 @@ export const other = (path, node) => !path ? '' : path.a_node === node ? path.b_
 export const at = (data, id) => data.nodes.find(n => n.id === id)?.name || id
 
 export function carrier(path, from) {
-  return path.a_node === from ? path.a_carrier : path.b_carrier
+  if (path.a_node === from) return path.a_carrier
+  if (path.b_node === from) return path.b_carrier
+  return ''
 }
 
 export function pathIP(path, node) {
-  return path.a_node === node ? path.a_ip : path.b_ip
+  if (path.a_node === node) return path.a_ip
+  if (path.b_node === node) return path.b_ip
+  return ''
 }

@@ -6,11 +6,17 @@ import { isCardOpen, subscribeOpenCards, toggleCard } from '../lib/openCards.js'
 import useDragging from '../lib/useDragging.js'
 import { pressable } from '../lib/keys.js'
 
-export default function AccordionCard({ id, kind, className, head, beforeBody, children }) {
+export default function AccordionCard({ id, kind, className, head, headerControl, beforeBody, children }) {
   const [open, setOpen] = useState(() => isCardOpen(id))
   const dragging = useDragging(id)
 
   useEffect(() => subscribeOpenCards(() => setOpen(isCardOpen(id))), [id])
+
+  const heading = <div className="chead" aria-expanded={open} {...pressable(() => toggleCard(id))}>
+    {kind ? <Grip /> : null}
+    {head}
+    <Chevron />
+  </div>
 
   return (
     <div
@@ -20,11 +26,7 @@ export default function AccordionCard({ id, kind, className, head, beforeBody, c
       data-rid={id}
       data-rk={kind}
     >
-      <div className="chead" aria-expanded={open} {...pressable(() => toggleCard(id))}>
-        {kind ? <Grip /> : null}
-        {head}
-        <Chevron />
-      </div>
+      {headerControl ? <div className="controlled-head">{headerControl}{heading}</div> : heading}
       {beforeBody}
       <CardBody open={open}>{children}</CardBody>
     </div>
