@@ -187,7 +187,7 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
     </dl>
     <TunnelTraffic flat value={trafficViewedFromPeer(row.traffic)} live={!stale && row.traffic?.rx_bps != null}
       label="ترافیک مسیر" unavailable="نرخ لحظه‌ای در دسترس نیست" />
-    <RouteProgress progress={progress} revision={row.revision} stale={stale} details={details} submitting={submitting} />
+    <RouteProgress key={row.revision} progress={progress} stale={stale} details={details} submitting={submitting} />
     <div className="nact iconly">
       {act('check', 'تست اتصال (پینگ)', 'probe', 'ok', !testable)}
       {act('speed', 'تست سرعت مسیر', 'gauge', 'info', !testable)}

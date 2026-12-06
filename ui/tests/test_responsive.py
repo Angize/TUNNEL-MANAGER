@@ -375,6 +375,13 @@ class ResponsivePanel(unittest.TestCase):
         expect(progress).to_have_count(0)
         expect(card.get_by_role("button", name="تست اتصال (پینگ)")).to_be_enabled()
 
+        details = card.get_by_role("button", name="جزئیات مسیر")
+        self.click_route_action(card, "جزئیات مسیر")
+        expect(details).to_have_attribute("aria-expanded", "true")
+        expect(progress).to_have_count(0)
+        poll()
+        expect(progress).to_have_count(0)
+
         row.update(paused=True, revision="stopping")
         row["steps"][1]["state"] = "sending"
         poll()
@@ -382,6 +389,21 @@ class ResponsivePanel(unittest.TestCase):
         row["steps"][1]["state"] = "applied"
         poll()
         expect(bar).to_have_accessible_name("روی نودها متوقف شد")
+        progress.get_by_role("button", name="بستن").click()
+        expect(progress).to_have_count(0)
+        expect(details).to_have_attribute("aria-expanded", "true")
+        expect(card.locator(".route-meta")).to_contain_text("اندازهٔ بسته")
+        poll()
+        expect(progress).to_have_count(0)
+
+        row.update(paused=False, revision="started-again")
+        poll()
+        expect(bar).to_have_accessible_name("روی نودها اعمال شد")
+        progress.get_by_role("button", name="بستن").click()
+        expect(progress).to_have_count(0)
+        row["steps"][0]["state"] = "sending"
+        poll()
+        expect(bar).to_have_attribute("aria-valuenow", "50")
         row.update(error="تونل عضو حذف شده است", steps=[])
         poll()
         expect(progress.locator(".ast")).to_have_text("ناموفق")
