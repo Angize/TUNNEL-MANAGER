@@ -72,7 +72,8 @@
   overflow-wrap: anywhere;
 }
 
-.astep.sw {
+.astep > .sw {
+  display: block;
   animation: astepin .34s cubic-bezier(.22, .7, .3, 1);
 }
 
@@ -230,5 +231,5 @@
   .abar > i { transition: none }
   .abar.spin > i,
   .card.acting::after,
-  .astep.sw { animation: none }
+  .astep > .sw { animation: none }
 }

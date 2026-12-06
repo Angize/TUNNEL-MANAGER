@@ -19,6 +19,10 @@ export function toggleCard(id) {
 export function openCardOnce(id, token) {
   if (openedOnce.has(token)) return
   openedOnce.add(token)
+  openCard(id)
+}
+
+export function openCard(id) {
   if (state[id]) return
   state[id] = true
   for (const fn of listeners) fn(state)
