@@ -333,7 +333,7 @@ class ResponsivePanel(unittest.TestCase):
         row = dict(id="123456789abc", revision="r0", subnet="10.240.0.0/30", mtu=1180, up="core1", down="core40",
                    via="native41", ingress="entry", steps=[dict(node=n, role=r, state="applied", detail="")
                             for n, r in (("entry","entry"), ("exit","exit"), ("relay","relay"))],
-                   traffic=dict(rx_bps=106000, tx_bps=71000, rx_total=896*1024**3, tx_total=215*1024**3))
+                   traffic=dict(rx_bps=448000, tx_bps=418000, rx_total=int(1.38*1024**3), tx_total=int(3.75*1024**3)))
         self.page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=[row], paths=paths, nodes=nodes)))
         link = dict(id="member", name="core1", type="core", a_name="SHATEL", b_name="DE01", a_ip="192.0.2.1",
                     b_ip="198.51.100.2", a_online=True, b_online=True, a_health=dict(up=True, alive=True),
@@ -384,7 +384,15 @@ class ResponsivePanel(unittest.TestCase):
                     return from.left >= to.right
                 }"""))
             expect(route.locator(".hpeers")).to_contain_text("ورودی DE01")
-            expect(route.get_by_label("ترافیک مسیر")).to_have_count(1)
+            expect(route.get_by_label("ترافیک مسیر")).to_be_visible()
+            for tab, card in ((1, core), (3, route)):
+                seg.nth(tab).click()
+                bar = card.locator(".ltraf")
+                positions = bar.locator(":scope > .iso, .tot b").evaluate_all(
+                    "els => els.map(e => {const r=e.getBoundingClientRect();return r.top+r.height/2})")
+                self.assertEqual(len(positions), 4)
+                self.assertLess(max(positions) - min(positions), 2, (width, positions))
+                self.assertTrue(bar.evaluate("e => e.scrollWidth <= e.clientWidth+1"))
             self.assertEqual(len(set(route.locator(".nact button").evaluate_all("bs => bs.map(b => b.offsetTop)"))), 1)
             self.assertTrue(route.evaluate("e => e.scrollWidth <= e.clientWidth+1"))
             expect(route.locator(".iwrap")).to_have_count(0)

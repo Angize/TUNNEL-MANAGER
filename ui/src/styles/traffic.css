@@ -40,6 +40,26 @@
   gap: 9px;
 }
 
+.ltraf.flat {
+  margin-top: 6px;
+  padding-top: 0;
+  border-top: 0;
+  container-type: inline-size;
+  flex-wrap: nowrap;
+  column-gap: min(2%, 12px);
+}
+
+.ltraf.flat > * {
+  font-size: clamp(10px, 3.55cqi, 12px);
+}
+
+.ltraf.flat > .muted {
+  white-space: normal;
+}
+
+.ltraf.flat .tot { gap: .35em; }
+.ltraf.flat .tot .iso { gap: .5em; }
+
 .enmeta {
   display: grid;
   grid-template-columns: 1fr auto 1fr;

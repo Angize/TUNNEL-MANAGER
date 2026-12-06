@@ -167,7 +167,7 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
         <div><dt>اندازهٔ بسته</dt><dd>{row.mtu} بایت</dd></div>
       </>}
     </dl>
-    <TunnelTraffic value={trafficViewedFromPeer(row.traffic)} live={!stale && row.traffic?.rx_bps != null}
+    <TunnelTraffic flat value={trafficViewedFromPeer(row.traffic)} live={!stale && row.traffic?.rx_bps != null}
       label="ترافیک مسیر" unavailable="نرخ لحظه‌ای در دسترس نیست" />
     <div className="nact iconly">
       {act('check', 'تست اتصال (پینگ)', 'probe', 'ok', !testable)}
