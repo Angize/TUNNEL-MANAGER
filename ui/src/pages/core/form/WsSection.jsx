@@ -3,7 +3,7 @@ import Reveal from '../../../components/Reveal.jsx'
 import SwapCascade from '../../../components/SwapCascade.jsx'
 import SwitchRow from '../../../components/SwitchRow.jsx'
 import NumberInput from '../../../components/NumberInput.jsx'
-import { Tile, Tiles, WarnCap } from './controls.jsx'
+import { Seg2, SegOpt, Tile, Tiles, WarnCap } from './controls.jsx'
 import WorkersSection from './WorkersSection.jsx'
 import WsPool from './WsPool.jsx'
 import CdnHostField from './CdnHostField.jsx'
@@ -93,9 +93,22 @@ function Ws({ form, cfg, sides, live, cdnKeys, cdnOwners, serverIp, onCdnMade, p
             />
           ))}
       </Tiles>
-      {directReturnAvailable(form) && <SwitchRow on={form.DirectReturn} title="آپلود مستقیم و دانلود از CDN"
-        note={`از ${server} به ${client} مستقیم و از ${client} به ${server} از طریق CDN. هر دو اتصال روی پورت همین تونل در ${server} پذیرفته می‌شوند.`}
-        onToggle={() => patch({ DirectReturn: !form.DirectReturn })} />}
+      {directReturnAvailable(form) && (
+        <>
+          <SwitchRow on={form.DirectReturn} title="ارسال مستقیم در یک جهت"
+            note="ترافیک جهت برگشت از شبکهٔ توزیع محتوا می‌گذرد."
+            onToggle={() => patch({ DirectReturn: !form.DirectReturn })} />
+          {form.DirectReturn && (
+            <div>
+              <label>فرستندهٔ مسیر مستقیم</label>
+              <Seg2 label="فرستندهٔ مسیر مستقیم">
+                <SegOpt on={form.DirectUpload} title={client} sub={`مستقیم به ${server}`} onClick={() => patch({ DirectUpload: true })} />
+                <SegOpt on={!form.DirectUpload} title={server} sub={`مستقیم به ${client}`} onClick={() => patch({ DirectUpload: false })} />
+              </Seg2>
+            </div>
+          )}
+        </>
+      )}
       <WorkersSection form={form} cfg={cfg} sides={sides} patch={patch} />
       <CdnShape form={form} enums={cfg.enums} patch={patch} />
       <Reveal show={!form.EdgeOn}>

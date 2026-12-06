@@ -6,6 +6,31 @@ from test_raw_addresses import CoreTunnelFixture
 
 
 class HttpDirectReturn(CoreTunnelFixture):
+    def test_upload_sender_survives_create_edit_rebuild_and_role_swap(self):
+        for pool in (False, True):
+            req = dict(type="core", a_node="ir", b_node="de", a_ip=self.ips["ir"][0], b_ip=self.ips["de"][0],
+                       id=2 if pool else 1, server_side="b", transport="ws", cdn_carrier="http", ws_tls=True,
+                       port=25303 + int(pool), ws_host="cdn.example.org", edge_ip="203.0.113.20:443",
+                       http_direct_return=True, http_direct_upload=True)
+            if pool:
+                req.update(ws_pool=True, ws_edge_ips=["203.0.113.20:443", "203.0.113.21:443"],
+                           ws_edge_snis=["cdn.example.org"])
+            self.assertTrue(p.API["create-tunnel"](req)["ok"])
+            link = next(l for l in p.load_links() if l["port"] == req["port"])
+            ref = dict(type="core", id=link["id"])
+            for side, enabled in (("b", True), ("a", True), ("b", False)):
+                if (side, enabled) != ("b", True):
+                    self.assertTrue(p.API["edit-link"](dict(ref, server_side=side, http_direct_upload=enabled))["ok"])
+                path = p._direction_path(p.get_link(link["id"]))
+                direct_a = (side == "a") != enabled
+                self.assertEqual(path["a_carrier"], "HTTP · مستقیم" if direct_a else "HTTP · CDN")
+                initial = deepcopy(self.sent)
+                self.assertTrue(p.API["rebuild-link"](ref)["ok"])
+                for nid in ("ir", "de"):
+                    for body in (initial[nid], self.sent[nid]):
+                        self.assertTrue(body["http_direct_return"])
+                        self.assertEqual(bool(body.get("http_direct_upload")), enabled)
+
     def test_pool_preserves_the_direct_origin_through_rebuild(self):
         ips = ["203.0.113.1:443", "203.0.113.2:443"]
         req = dict(type="core", a_node="ir", b_node="de", a_ip=self.ips["ir"][0], b_ip=self.ips["de"][0],

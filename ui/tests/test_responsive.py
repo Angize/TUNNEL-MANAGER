@@ -868,18 +868,29 @@ class ResponsivePanel(unittest.TestCase):
     def test_http_split_switch_submits_one_tunnel_with_named_directions(self):
         self.resize(390, 844)
         endpoints = {"1": ["192.0.2.1"], "2": ["198.51.100.2"]}
-        editor, posted = self.open_core_editor(endpoints, {"1": "SHATEL", "2": "DE01"}, transport="ws",
+        editor, posted = self.open_core_editor(endpoints, {"1": "DE01", "2": "SHATEL"}, transport="ws",
                                               cdn_carrier="http", ws_tls=True, ws_host="cdn.example.org",
                                               cdn=dict(provider="cf", zone="example.org", host="cdn.example.org", port=25303, tls=True),
                                               edge_ip="203.0.113.1:2053", ws_path="/carrier", port=25303)
-        toggle = editor.get_by_role("switch", name="آپلود مستقیم و دانلود از CDN")
+        toggle = editor.get_by_role("switch", name="ارسال مستقیم در یک جهت")
         expect(toggle).not_to_be_checked()
         toggle.focus()
         toggle.press("Space")
         expect(toggle).to_be_checked()
-        expect(toggle).to_contain_text("از SHATEL به DE01 مستقیم")
-        expect(toggle).to_contain_text("از DE01 به SHATEL از طریق CDN")
-        expect(toggle).to_contain_text("روی پورت همین تونل در SHATEL")
+        group = editor.get_by_role("radiogroup", name="فرستندهٔ مسیر مستقیم")
+        client = group.get_by_role("radio", name="SHATEL مستقیم به DE01")
+        server = group.get_by_role("radio", name="DE01 مستقیم به SHATEL")
+        expect(client).to_be_checked()
+        shape = editor.get_by_role("group", name="شکلِ حاملِ http", exact=True)
+        expect(shape).not_to_be_visible()
+        server.click()
+        expect(server).to_be_checked()
+        expect(shape).to_be_visible()
+        client.focus()
+        client.press("Space")
+        expect(client).to_be_checked()
+        expect(shape).not_to_be_visible()
+        self.assertTrue(group.evaluate("(el) => el.scrollWidth <= el.clientWidth"))
         self.assertTrue(toggle.evaluate("(el) => el.scrollWidth <= el.clientWidth"))
         if os.environ.get("TNL_SPLIT_SHOT"):
             toggle.scroll_into_view_if_needed()
@@ -888,6 +899,7 @@ class ResponsivePanel(unittest.TestCase):
             editor.locator(".mfoot .primary").click()
         body, = posted
         self.assertEqual((body["id"], body["cdn_carrier"], body["http_direct_return"]), ("raw1", "http", True))
+        self.assertTrue(body["http_direct_upload"])
         self.assertEqual((body["port"], body["edge_ip"]), ("25303", "203.0.113.1:2053"))
 
     def test_raw_address_menu_aligns_fixed_and_selectable_endpoints(self):

@@ -2998,7 +2998,7 @@ _LINK_EXTRA_KEYS = ("port", "psk", "cipher", "transport", "obfs", "cover", "cove
                     "sport_lo", "sport_hi", "conntrack_bypass", "port_tries", "a_workers", "b_workers",
                     "fec", "fec_data", "fec_parity", "ws_host", "ws_path", "ws_tls",
                     "sni_split", "split_pos", "sni_mode", "split_ttl", "cdn_carrier",
-                    "http_up_workers", "http_up_batch_kb", "http_streams", "http_up_rate", "http_direct_return",
+                    "http_up_workers", "http_up_batch_kb", "http_streams", "http_up_rate", "http_direct_return", "http_direct_upload",
                     "ech", "ws_ech", "ech_proxy", "ech_proxy_id", "edge_ip", "ws_pool",
                     "ws_edge_ips", "ws_edge_ip_groups", "ws_edge_snis", "ws_pool_auto",
                     "ws_rotate_secs", "ws_port_roll", "gso",
@@ -3316,6 +3316,8 @@ def _tunnel_extra(src):
         e.update(_cdn_shape_fields(src, None, _cdn))
         if src.get("http_direct_return"):
             e["http_direct_return"] = True
+            if src.get("http_direct_upload"):
+                e["http_direct_upload"] = True
     if src.get("ech"):
         host = src.get("ws_host")
         if host:
@@ -7236,7 +7238,7 @@ _SHAPE_WS_ONLY = ("ws_host", "ws_path", "ws_tls", "cdn_carrier", "ech", "ws_ech"
                   "ech_proxy_id", "edge_ip", "ws_pool", "ws_edge_ips", "ws_edge_ip_groups", "ws_edge_snis", "ws_pool_auto",
                   "ws_rotate_secs", "ws_port_roll", "sni_split", "split_pos", "sni_mode", "split_ttl",
                   "self_ech", "ech_public", "self_ech_mat",
-                  "http_up_workers", "http_up_batch_kb", "http_up_rate", "http_streams", "http_direct_return")
+                  "http_up_workers", "http_up_batch_kb", "http_up_rate", "http_streams", "http_direct_return", "http_direct_upload")
 _SHAPE_DATAGRAM = ("fec", "fec_data", "fec_parity")
 _SHAPE_DESYNC = ("fake_desync", "fake_count", "fake_mode")
 
@@ -7456,6 +7458,8 @@ def _core_extra(d, cur, a_ip, b_ip, a_ips, b_ips, new=False, ech_later=False):
             if not split_ok or cipher == "none":
                 raise Bad("bad_http_direct_return", "مسیر مستقیم به پروفایل HTTP، رمزنگاری تونل و اتصال امن به لبهٔ CDN نیاز دارد.")
             ce["http_direct_return"] = True
+            if d.get("http_direct_upload", cur.get("http_direct_upload")):
+                ce["http_direct_upload"] = True
     else:
         _edge_fields(d, cur, ce, transport)
     ce.update(_fec_fields(d, transport, cur))
@@ -10114,7 +10118,8 @@ def _direction_path(link):
     a_carrier = b_carrier = family.upper()
     if link.get("http_direct_return"):
         direct, cdn = "HTTP · مستقیم", "HTTP · CDN"
-        a_carrier, b_carrier = (direct, cdn) if _srv_is_a(link) else (cdn, direct)
+        direct_from_a = _srv_is_a(link) != bool(link.get("http_direct_upload"))
+        a_carrier, b_carrier = (direct, cdn) if direct_from_a else (cdn, direct)
     if family == "raw":
         def raw_label(profile):
             return "RAW · " + profile.upper() + (" " + str(link["raw_proto"]) if profile == "bare" and link.get("raw_proto") else "")
