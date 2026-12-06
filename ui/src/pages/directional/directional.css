@@ -75,16 +75,17 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 14px;
+  overflow-wrap: anywhere;
   margin: 12px 0 0;
   padding-inline: 4px;
 }
+.route-meta > div { display: grid; align-content: space-between; }
 .route-meta dt { color: var(--sub); font-size: 11px; }
 .route-meta dd {
   margin: 2px 0 0;
   color: var(--tx);
   font-size: 13px;
   font-weight: 650;
-  overflow-wrap: anywhere;
 }
 .direction-record .ltraf { border-top-style: solid; }
 

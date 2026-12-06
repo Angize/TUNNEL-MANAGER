@@ -145,8 +145,8 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
       {lanes.map(lane => <RouteLane key={lane.key} lane={lane} data={data} stateFor={stateFor} details={details} />)}
     </div>
     <dl className="route-meta">
-      <div><dt>آی‌پی داخلی ورودی</dt><dd><CopyValue text={hostAddress(row.subnet, 1).split('/')[0]} /></dd></div>
-      <div><dt>مقصد پورت‌فوروارد</dt><dd><CopyValue text={hostAddress(row.subnet, 2).split('/')[0]} /></dd></div>
+      <div><dt>آی‌پی داخلی <bdi>{ingressName}</bdi></dt><dd><CopyValue text={hostAddress(row.subnet, 1).split('/')[0]} /></dd></div>
+      <div><dt>آی‌پی داخلی <bdi>{at(data, exit) || 'نود خروجی'}</bdi></dt><dd><CopyValue text={hostAddress(row.subnet, 2).split('/')[0]} /></dd></div>
       {details && <>
         <div><dt>شبکهٔ داخلی مسیر</dt><dd><CopyValue text={row.subnet} /></dd></div>
         <div><dt>اندازهٔ بسته</dt><dd>{row.mtu} بایت</dd></div>
