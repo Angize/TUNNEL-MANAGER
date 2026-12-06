@@ -3,6 +3,7 @@ import { cdnSingle, edgePort, labelOf } from '../../../lib/cdn.js'
 import {
   bandOn,
   cdnShapeApplies,
+  cdnShapeOn,
   desyncOk,
   directReturnAvailable,
   dportsOn,
@@ -52,8 +53,9 @@ function poolCollect(form, owners, body) {
 function shapeCollect(form, enums, body) {
   body.cdn_carrier = form.Cdn
   body.http_direct_return = directReturnAvailable(form) && !!form.DirectReturn
+  body.http_direct_upload = body.http_direct_return && !!form.DirectUpload
   if (body.http_direct_return && form.cipher === 'none') return 'برای مسیر مستقیم، رمزنگاری تونل را فعال کنید.'
-  if (form.Cdn === 'ws') return ''
+  if (!cdnShapeOn(form)) return ''
   const shapeError = cdnShapeErr(form, enums)
   if (shapeError) return shapeError
   const shape = cdnShape(enums)

@@ -73,6 +73,7 @@ export function dsTtlUsed(form) {
 }
 
 export function cdnShapeOn(form) {
+  if (directReturnAvailable(form) && form.DirectReturn && form.DirectUpload) return false
   return form.Tr === 'ws' && (form.Cdn === 'http' || form.Cdn === 'grpc')
 }
 
