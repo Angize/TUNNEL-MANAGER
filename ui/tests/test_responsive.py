@@ -73,6 +73,11 @@ class ResponsivePanel(unittest.TestCase):
     def resize(self, width, height):
         self.page.set_viewport_size({"width": width, "height": height})
 
+    def click_route_action(self, card, label):
+        button = card.get_by_role("button", name=label, exact=True)
+        button.evaluate("e => window.scrollBy(0, e.getBoundingClientRect().top - innerHeight / 2)")
+        button.click()
+
     def test_directional_carrier_ip_and_transit_are_submitted_from_the_form(self):
         self.resize(390, 844)
         nodes = [{"id": n, "name": label} for n, label in (("i", "ایران"), ("a", "خارج یک"), ("b", "خارج دو"))]
@@ -111,9 +116,9 @@ class ResponsivePanel(unittest.TestCase):
         card = self.page.locator(".direction-record")
         self.page.route("**/api/directional-check", lambda r: r.fulfill(json=dict(ok=True, sent=5, received=4, rtt_ms=72)))
         self.page.route("**/api/directional-speed", lambda r: r.fulfill(json=dict(ok=True, up_mbit=21, down_mbit=42)))
-        card.get_by_role("button", name="تست اتصال (پینگ)").click()
+        self.click_route_action(card, "تست اتصال (پینگ)")
         expect(card.get_by_role("status").filter(has_text="افت 20٪")).to_be_visible()
-        card.get_by_role("button", name="تست سرعت مسیر").click()
+        self.click_route_action(card, "تست سرعت مسیر")
         expect(card.get_by_text("مگابیت بر ثانیه", exact=False)).to_be_visible()
         expect(card.get_by_label("ترافیک مسیر")).to_contain_text("1.2 Mbps")
         expect(card.get_by_label("ترافیک مسیر")).to_contain_text("1.00 GB")
@@ -146,7 +151,11 @@ class ResponsivePanel(unittest.TestCase):
         expect(self.page.locator(".direction-record .route-status")).to_have_text("اعمال شده")
         self.assertEqual([submitted[1][k] for k in ("ingress", "up", "down", "via", "revision")],
                          ["i", "core1", "core2", "", "rev"])
-        self.page.locator(".direction-record").get_by_role("button", name="حذف", exact=True).click()
+        legs = card.locator(".route-leg")
+        expect(legs).to_have_count(2)
+        self.assertEqual(legs.locator(".tnn").all_text_contents(), ["ایران", "خارج یک", "خارج یک", "ایران"])
+        self.assertEqual(legs.locator(".tna").all_text_contents(), ["192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.1"])
+        card.get_by_role("button", name="حذف", exact=True).click()
         self.page.get_by_role("button", name="حذف مسیر", exact=True).click()
         expect(self.page.locator(".direction-record")).to_have_count(0)
         self.assertEqual(submitted[2], dict(id=submitted[0]["id"], revision="rev", delete=True))
@@ -189,6 +198,10 @@ class ResponsivePanel(unittest.TestCase):
         self.assertEqual(actions, [])
         card.locator(".chead").press("Enter")
         expect(card.get_by_role("button", name="تست اتصال (پینگ)")).to_be_enabled()
+        legs = card.locator(".route-leg")
+        self.assertEqual(legs.locator("h4").all_text_contents(), ["آپلود از ورودی", "دانلود به ورودی"])
+        self.assertEqual(legs.locator(".tna").all_text_contents(), ["192.0.2.1", "192.0.2.2", "192.0.2.2", "192.0.2.1"])
+        self.assertEqual(legs.locator(".ctag").all_text_contents(), ["AH", "ESP"])
         def confirm(name, role="button"):
             card.get_by_role(role, name=name).click()
             self.page.get_by_role("alertdialog").get_by_role("button", name=name).click()
@@ -204,18 +217,17 @@ class ResponsivePanel(unittest.TestCase):
         expect(card.get_by_role("button", name="تست اتصال (پینگ)")).to_be_disabled()
         self.assertEqual(actions, ["reset", "disable", "enable", "rebuild"])
 
-    def test_directional_card_matches_core_layout_and_shows_each_foreign_address(self):
-        names = {"ir": "SHATEL", "de": "DE01", "relay": "RESP-01"}
-        nodes = [dict(id=k, name=v) for k, v in names.items()]
-        def lane(key, a, b, ip1, ip2, profile):
+    def test_directional_cards_identify_source_destination_and_foreign_connector(self):
+        nodes = [dict(id=k, name=v) for k, v in (("entry", "DE01"), ("exit", "SHATEL"), ("relay", "RESP-01"))]
+        def lane(key, a, b, ip1, ip2, profile_a, profile_b):
             return dict(id=key, name=key, a_node=a, b_node=b, a_ip=ip1, b_ip=ip2, subnet="192.168.1.0/24",
-                        a_carrier=profile, b_carrier="IPIP", fixed=True)
-        paths = [lane("core1", "ir", "de", "192.0.2.1", "198.51.100.2", "RAW · ESP"),
-                 lane("core40", "relay", "ir", "203.0.113.3", "192.0.2.4", "RAW · AH"),
-                 lane("native41", "de", "relay", "198.51.100.5", "203.0.113.6", "GRE")]
+                        a_carrier=profile_a, b_carrier=profile_b, fixed=True)
+        paths = [lane("core1", "exit", "entry", "198.51.100.2", "192.0.2.1", "RAW · AH", "RAW · ESP"),
+                 lane("core40", "entry", "relay", "192.0.2.4", "203.0.113.3", "RAW · ESP", "RAW · AH"),
+                 lane("native41", "exit", "relay", "198.51.100.5", "203.0.113.6", "GRE", "GRE")]
         row = dict(id="123456789abc", revision="r0", subnet="10.240.0.0/30", mtu=1180, up="core1", down="core40",
-                   via="native41", ingress="ir", steps=[dict(node=n, role=r, state="applied", detail="")
-                            for n, r in (("ir","entry"), ("de","exit"), ("relay","relay"))],
+                   via="native41", ingress="entry", steps=[dict(node=n, role=r, state="applied", detail="")
+                            for n, r in (("entry","entry"), ("exit","exit"), ("relay","relay"))],
                    traffic=dict(rx_bps=106000, tx_bps=71000, rx_total=896*1024**3, tx_total=215*1024**3))
         self.page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=[row], paths=paths, nodes=nodes)))
         link = dict(id="member", name="core1", type="core", a_name="SHATEL", b_name="DE01", a_ip="192.0.2.1",
@@ -235,7 +247,7 @@ class ResponsivePanel(unittest.TestCase):
                 const end = getComputedStyle(e.querySelector('.tnnode'))
                 const sw = e.querySelector('.tsw').getBoundingClientRect()
                 return [getComputedStyle(e).padding, end.borderRadius, end.padding, end.fontFamily,
-                        e.querySelector('.tnnode').offsetWidth, sw.width, sw.height]
+                        sw.width, sw.height]
             }""")
         for width in (320,390,1280):
             self.resize(width,844)
@@ -247,21 +259,36 @@ class ResponsivePanel(unittest.TestCase):
             self.assertEqual(metrics(route), baseline)
             for box in route.locator(".hpeers .pn").all():
                 self.assertGreaterEqual(box.evaluate("e => e.offsetWidth"), 24)
-            boxes = route.locator(".tnnode")
-            self.assertEqual(boxes.locator(".tnn").all_text_contents(), ["RESP-01","DE01"])
-            self.assertEqual(boxes.locator(".tna").all_text_contents(), ["203.0.113.3","198.51.100.2"])
-            expect(route.locator(".enmeta")).to_contain_text("RAW · ESP")
-            expect(route.locator(".enmeta")).to_contain_text("RAW · AH")
+            legs = route.get_by_role("region")
+            self.assertEqual(legs.locator("h4").all_text_contents(), ["آپلود از ورودی", "تونل رابط برگشت", "دانلود به ورودی"])
+            for index, (member, profile, names, ips) in enumerate((
+                    ("core1", "RAW · ESP", ["DE01","SHATEL"], ["192.0.2.1","198.51.100.2"]),
+                    ("native41", "GRE", ["SHATEL","RESP-01"], ["198.51.100.5","203.0.113.6"]),
+                    ("core40", "RAW · AH", ["RESP-01","DE01"], ["203.0.113.3","192.0.2.4"]))):
+                leg = legs.nth(index)
+                expect(leg.locator(".route-member")).to_have_text(member)
+                expect(leg.locator(".ctag")).to_have_text(profile)
+                self.assertEqual(leg.locator(".route-role").all_text_contents(), ["مبدأ","مقصد"])
+                self.assertEqual(leg.locator(".tnn").all_text_contents(), names)
+                self.assertEqual(leg.locator(".tna").all_text_contents(), ips)
+                self.assertTrue(leg.evaluate("""e => {
+                    const [from, to] = [...e.querySelectorAll('.route-end')].map(n => n.getBoundingClientRect())
+                    const arrow = e.querySelector('.tnarrow')
+                    const a = arrow.getBoundingClientRect()
+                    return from.left >= a.right && a.left >= to.right && new DOMMatrix(getComputedStyle(arrow).transform).a < 0
+                }"""))
+            expect(route.locator(".hpeers")).to_contain_text("ورودی DE01")
+            expect(route.get_by_label("ترافیک مسیر")).to_have_count(1)
             self.assertEqual(len(set(route.locator(".nact button").evaluate_all("bs => bs.map(b => b.offsetTop)"))), 1)
             self.assertTrue(route.evaluate("e => e.scrollWidth <= e.clientWidth+1"))
             expect(route.locator(".iwrap")).to_have_count(0)
             detail = route.get_by_role("button", name="جزئیات مسیر و مراحل اعمال")
-            detail.click()
+            self.click_route_action(route, "جزئیات مسیر و مراحل اعمال")
             expect(detail).to_have_attribute("aria-expanded","true")
-            expect(route.get_by_role("region", name="تونل رابط")).to_contain_text("198.51.100.5")
-            expect(route.get_by_role("region", name="دانلود")).to_contain_text("192.0.2.4")
+            expect(legs.nth(1).locator(".route-leg-meta")).to_contain_text("192.168.1.0/24")
+            expect(route.locator(".route-meta")).to_contain_text("1180")
             expect(route.get_by_text("روی نودها اعمال شد")).to_be_visible()
-            detail.click()
+            self.click_route_action(route, "جزئیات مسیر و مراحل اعمال")
             if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
                 route.scroll_into_view_if_needed()
                 route.screenshot(path=str(Path(folder) / f"parity-route-{width}.png"))
@@ -277,6 +304,7 @@ class ResponsivePanel(unittest.TestCase):
         seg.nth(3).click()
         expect(route.locator(".tnnode").first).to_have_css("background-color", core_surface)
         if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
+            route.evaluate("e => window.scrollBy(0, e.getBoundingClientRect().top + (e.offsetHeight - innerHeight) / 2)")
             route.screenshot(path=str(Path(folder) / "parity-route-dark.png"))
 
     def test_tunnel_actions_share_one_row_and_the_panel_font(self):

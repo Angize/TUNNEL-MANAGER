@@ -10,26 +10,57 @@
   background: var(--badw);
   color: var(--bad-tx);
 }
-.route-details {
-  margin-top: 12px;
+.route-legs {
+  display: grid;
+  gap: 8px;
+}
+.route-leg-head, .route-leg-head h4, .route-role {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.route-leg-head { flex-wrap: wrap; }
+.route-leg-head h4 {
+  margin: 0;
+  margin-inline-end: auto;
+  font-size: 13px;
+}
+.route-leg-head h4 .ic { width: 15px; height: 15px; }
+.route-leg.up h4 { color: var(--acc-tx); }
+.route-leg.down h4 { color: var(--ok-tx); }
+.route-leg.via h4 { color: var(--gold-tx); }
+.route-member {
   color: var(--sub);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.route-details section {
+.route-ends {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
   border-top: 1px solid var(--bord);
-  padding-block: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
 }
-.route-details strong, .route-details b {
-  color: var(--tx);
+.route-ends .tnarrow { align-self: center; transform: rotate(180deg); }
+.route-end { min-width: 0; }
+.route-role {
+  font-size: 10.5px;
+  color: var(--sub);
 }
-.route-network { margin-bottom: 6px; }
-.route-leg-ends {
+.route-end .tnhead { margin-bottom: 0; }
+.route-end .tna { width: fit-content; max-width: 100%; }
+.route-leg-meta, .route-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 12px;
-  margin-block: 3px;
+  gap: 4px 12px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--sub);
 }
+.route-meta { justify-content: space-between; }
+.route-meta b, .route-leg-meta b { color: var(--tx); }
 
 .direction-record { container-type: inline-size; }
 @container (max-width: 339px) {

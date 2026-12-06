@@ -3,14 +3,20 @@ import { copyText } from '../../components/CopyValue.jsx'
 import { pressable } from '../../lib/keys.js'
 import { T } from '../../i18n/fa.js'
 
-export function TunnelEnd({ name, address, state, children }) {
-  return <div className={'tnnode st-' + state.kind} title={state.title}>
+export function TunnelEndContent({ name, address, children }) {
+  return <>
     <div className="tnhead">
       <span className="tnn" dir="auto" title={name}>{name}</span>
       {children}
     </div>
     {address ? <div className="tna mono cpv" title={T('tip_copy')} {...pressable(e => copyText(address, e))}>{address}</div>
       : <div className="tna mono">—</div>}
+  </>
+}
+
+export function TunnelEnd({ state, ...content }) {
+  return <div className={'tnnode st-' + state.kind} title={state.title}>
+    <TunnelEndContent {...content} />
   </div>
 }
 
