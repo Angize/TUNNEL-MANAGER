@@ -104,7 +104,6 @@ const requestLabels = {
 const confirmAction = {
   reset: ['شمارنده‌های مصرف این مسیر صفر شوند؟', 'صفر کردن مصرف'],
   rebuild: ['مسیر بازسازی شود؟ اتصال هنگام بازسازی موقتاً قطع می‌شود.', 'بازسازی مسیر'],
-  disable: ['مسیر جهت‌دار متوقف شود؟', 'توقف مسیر'],
 }
 
 export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, onRefresh }) {
