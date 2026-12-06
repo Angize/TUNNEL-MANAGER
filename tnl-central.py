@@ -10110,12 +10110,20 @@ def _direction_path(link):
              (e.get("ips") or [(get_node(e["node"]) or {}).get("host", "")])]
     targets = edges or list(link.get("ws_edge_ips") or [])
     edge = targets[0] if len(targets) == 1 else link.get("edge_ip", "")
-    fixed = (not any(link.get(k) for k in _RAW_DOWN_IPS) and not link.get("ip_rotate") and len(targets) <= 1
-             and (not (edge or targets) or is_ipv4(edge.split(":")[0])))
+    reason = ""
+    if any(link.get(k) for k in _RAW_DOWN_IPS):
+        reason = "آی‌پی رفت و برگشت این تونل متفاوت است. مسیر جهت‌دار برای هر نود یک آی‌پی مشترک می‌خواهد."
+    elif link.get("ip_rotate"):
+        reason = "چرخش آی‌پی روی این تونل فعال است."
+    elif len(targets) > 1:
+        reason = "این تونل چند نشانی لبه دارد. مسیر جهت‌دار فقط یک نشانی ثابت را می‌پذیرد."
+    elif (edge or targets) and not is_ipv4(edge.split(":")[0]):
+        reason = "نشانی لبه باید یک آی‌پی ثابت نسخهٔ ۴ باشد."
     fields = {k: link[k] for k in ("id", "name", "a_node", "b_node", "a_ip", "b_ip")}
-    fields.update(a_carrier=a_carrier, b_carrier=b_carrier, edge=edge, fixed=fixed)
+    fields.update(a_carrier=a_carrier, b_carrier=b_carrier, edge=edge, fixed=not reason)
     fields["pin"] = hashlib.sha256(_enc(fields).encode()).hexdigest()[:24]
     fields["subnet"] = link["subnet"]
+    fields["unavailable_reason"] = reason
     return fields
 
 
@@ -10127,7 +10135,7 @@ def _direction_plan(row, links, paths=None):
             raise Bad("direction_path", "مسیر انتخاب‌شده به این نود وصل نیست. تونل و دو سر آن را بررسی کنید.")
         path = paths[link["id"]] if paths is not None else _direction_path(link)
         if not path["fixed"]:
-            raise Bad("direction_pool", "این تونل بین چند آی‌پی جابه‌جا می‌شود. برای تعیین آی‌پی هر جهت، یک تونل با آدرس ثابت انتخاب کنید.")
+            raise Bad("direction_pool", path["name"] + " · " + path["unavailable_reason"])
         if row["pins"].get(key) != path["pin"]:
             raise Bad("direction_pin", "کریر، نود یا آی‌پی تونل عضو تغییر کرده است. مسیر را بررسی و دوباره ثبت کنید.")
         is_a = start == link["a_node"]

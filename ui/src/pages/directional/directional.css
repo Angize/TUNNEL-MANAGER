@@ -68,3 +68,16 @@
   .direction-record .hpeers { flex-basis: 100%; justify-content: flex-end; }
   .direction-record .hname { max-width: 65%; }
 }
+
+.direction-excluded {
+  margin-block: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--bord);
+  border-radius: 12px;
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.direction-excluded strong, .direction-excluded bdi { color: var(--tx); }
+.direction-excluded ul { margin: 4px 0 0; padding-inline-start: 18px; }

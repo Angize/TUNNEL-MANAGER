@@ -21,8 +21,16 @@ import useCardList from '../../lib/useCardList.js'
 import usePageQuery from '../../lib/pageQuery.js'
 import { at, carrier, other, pathIP } from './path.js'
 
-function LanePicker({ title, paths, data, anchor, backwards, value, onChange }) {
-  const links = paths.filter(p => other(p, anchor))
+function UnavailablePaths({ paths, bridge = false }) {
+  const blocked = paths.filter(p => !p.fixed)
+  if (!blocked.length) return null
+  return <div className="direction-excluded">
+    <strong>{bridge ? 'تونل‌های رابط غیرقابل انتخاب' : 'تونل‌های غیرقابل انتخاب در این مسیر'}</strong>
+    <ul>{blocked.map(p => <li key={p.id}><bdi>{p.name}</bdi> · {p.unavailable_reason}</li>)}</ul>
+  </div>
+}
+
+function LanePicker({ title, links, data, anchor, backwards, value, onChange }) {
   const selected = links.find(p => p.id === value)
   const remote = other(selected, anchor)
   const family = p => carrier(p, backwards ? other(p, anchor) : anchor)
@@ -31,22 +39,20 @@ function LanePicker({ title, paths, data, anchor, backwards, value, onChange }) 
   const options = candidates.filter(p => selected && family(p) === family(selected))
   return <fieldset className={'direction-lane ' + (backwards ? 'down' : 'up')}>
     <legend><span><Icon name={backwards ? 'download' : 'upload'} />{title}</span></legend>
-    {links.length ? <>
-      <div className="grid2">
-        <Field label="نود خارجی" first><Select value={remote} placeholder="انتخاب نود"
-          items={[...new Set(links.map(p => other(p, anchor)))].map(v => ({ v, label: at(data, v) }))}
-          onChange={v => onChange(links.find(p => other(p, anchor) === v).id)} /></Field>
-        <Field label="کریر" first><Select value={selected ? family(selected) : ''} placeholder="انتخاب کریر"
-          items={families.map(v => ({ v, label: v }))}
-          onChange={v => onChange(candidates.find(p => family(p) === v).id)} /></Field>
-      </div>
-      <Field label="آی‌پی خارجی و تونل" hint={selected?.edge ? 'لبهٔ مسیر: ' + selected.edge : undefined}>
-        <Select value={selected?.id || ''} placeholder="انتخاب آی‌پی و تونل"
-          items={options.map(p => ({ v: p.id, label: '\u2066' + pathIP(p, remote) + '\u2069 · \u2068' + p.name + '\u2069',
-            sub: 'آی‌پی سمت ایران: ' + pathIP(p, anchor) }))}
-          onChange={onChange} />
-      </Field>
-    </> : <p className="fldhint">برای این نود هنوز تونلی در دسترس نیست.</p>}
+    <div className="grid2">
+      <Field label="نود خارجی" first><Select value={remote} placeholder="انتخاب نود"
+        items={[...new Set(links.map(p => other(p, anchor)))].map(v => ({ v, label: at(data, v) }))}
+        onChange={v => onChange(links.find(p => other(p, anchor) === v).id)} /></Field>
+      <Field label="کریر" first><Select value={selected ? family(selected) : ''} placeholder="انتخاب کریر"
+        items={families.map(v => ({ v, label: v }))}
+        onChange={v => onChange(candidates.find(p => family(p) === v).id)} /></Field>
+    </div>
+    <Field label="آی‌پی خارجی و تونل" hint={selected?.edge ? 'لبهٔ مسیر: ' + selected.edge : undefined}>
+      <Select value={selected?.id || ''} placeholder="انتخاب آی‌پی و تونل"
+        items={options.map(p => ({ v: p.id, label: '\u2066' + pathIP(p, remote) + '\u2069 · \u2068' + p.name + '\u2069',
+          sub: 'آی‌پی سمت ایران: ' + pathIP(p, anchor) }))}
+        onChange={onChange} />
+    </Field>
   </fieldset>
 }
 
@@ -98,10 +104,12 @@ export default function DirectionalPage({ active }) {
   }, [acts, builds, refresh])
 
   const byId = useMemo(() => new Map(data?.paths.map(p => [p.id, p])), [data])
-  const paths = useMemo(() => data?.paths.filter(p => p.fixed) || [], [data])
-  const exit = other(byId.get(form?.up), form?.ingress)
-  const relay = other(byId.get(form?.down), form?.ingress)
-  const vias = exit && relay && exit !== relay ? paths.filter(p => other(p, exit) === relay) : []
+  const connected = form?.ingress ? data.paths.filter(p => other(p, form.ingress)) : []
+  const selectable = connected.filter(p => p.fixed)
+  const exit = other(selectable.find(p => p.id === form?.up), form?.ingress)
+  const relay = other(selectable.find(p => p.id === form?.down), form?.ingress)
+  const bridges = exit && relay && exit !== relay ? data.paths.filter(p => other(p, exit) === relay) : []
+  const vias = bridges.filter(p => p.fixed)
   const needsVia = exit && relay && exit !== relay
   const via = form?.via || (vias.length === 1 ? vias[0].id : '')
   const edit = changes => { setError(''); setForm(f => ({ ...f, ...changes })) }
@@ -172,18 +180,21 @@ export default function DirectionalPage({ active }) {
         items={data.nodes.map(n => ({ v: n.id, label: n.name }))}
         onChange={v => edit({ ingress: v, up: '', down: '', via: '' })} /></Field>
       {form.ingress && <>
-        {data.paths.some(p => !p.fixed && other(p, form.ingress)) &&
-          <p className="fldhint">برای ثابت ماندن آی‌پی هر جهت، فقط تونل‌های با آدرس ثابت در فهرست آمده‌اند.</p>}
-        <LanePicker title="آپلود از ایران" data={data} paths={paths} anchor={form.ingress} value={form.up}
-          onChange={up => edit({ up, via: '' })} />
-        <LanePicker title="دانلود به ایران" data={data} paths={paths} anchor={form.ingress} value={form.down} backwards
-          onChange={down => edit({ down, via: '' })} />
+        {selectable.length > 0 && <>
+          <LanePicker title="آپلود از ایران" data={data} links={selectable} anchor={form.ingress} value={form.up}
+            onChange={up => edit({ up, via: '' })} />
+          <LanePicker title="دانلود به ایران" data={data} links={selectable} anchor={form.ingress} value={form.down} backwards
+            onChange={down => edit({ down, via: '' })} />
+        </>}
+        {!connected.length && <p className="fldhint">برای این نود هیچ تونلی ثبت نشده است.</p>}
+        <UnavailablePaths paths={connected} />
       </>}
       <div className={needsVia ? "direction-bridge" : undefined}>
         {needsVia && <Field first label="تونل بین دو نود خارجی" hint={'از ' + at(data, exit) + ' به ' + at(data, relay)}>
-          <Select value={via} placeholder={vias.length ? 'انتخاب تونل رابط' : 'ابتدا یک تونل بین این دو نود بسازید'}
+          <Select value={via} disabled={!vias.length} placeholder={bridges.length ? 'انتخاب تونل رابط' : 'ابتدا یک تونل بین این دو نود بسازید'}
             items={vias.map(p => ({ v: p.id, label: p.name + ' · ' + carrier(p, exit) }))} onChange={v => edit({ via: v })} />
         </Field>}
+        {needsVia && <UnavailablePaths paths={bridges} bridge />}
         <div className="tbtnrow direction-buttons">
           <button className="ghost tone" onClick={() => openBuilder('core')}><Icon name="addCore" />ساخت تونل هسته</button>
           <button className="ghost tone" onClick={() => openBuilder('native')}><Icon name="addTunnel" />ساخت تونل سیستمی</button>
