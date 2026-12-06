@@ -1,6 +1,6 @@
 import Icon from './Icon.jsx'
 
-export default function ActBtn({ cls, title, icon, busy, locked, style, onClick }) {
+export default function ActBtn({ cls, title, icon, busy, locked, expanded, style, onClick }) {
   return (
     <button
       type="button"
@@ -10,6 +10,7 @@ export default function ActBtn({ cls, title, icon, busy, locked, style, onClick 
       style={style}
       disabled={!!locked}
       aria-busy={!!busy}
+      aria-expanded={expanded}
       onClick={onClick}
     >
       {busy ? <span className="bspin ink sm" /> : <Icon name={icon} />}

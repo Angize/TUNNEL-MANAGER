@@ -5,7 +5,8 @@ import CardBody from '../../components/CardBody.jsx'
 import TagPicker from '../../components/TagPicker.jsx'
 import CoreMeta from './CoreMeta.jsx'
 import CdnEdge from './CdnEdge.jsx'
-import { copyText } from '../../components/CopyValue.jsx'
+import { TunnelEnd, TunnelEndpoints } from '../tunnels/TunnelEndpoints.jsx'
+import TunnelTraffic from '../tunnels/TunnelTraffic.jsx'
 import { linkSideState } from '../tunnels/sideHealth.js'
 import SideDot, { SideStatus } from '../tunnels/SideDot.jsx'
 import DriftNote from '../tunnels/DriftNote.jsx'
@@ -25,7 +26,7 @@ import { postError, translateError } from '../../lib/errors.js'
 import { confirmBox, confirmToggle } from '../../lib/dialog.js'
 import { providerName } from '../../lib/cdn.js'
 import { toast } from '../../lib/toast.js'
-import { fmtBytes, fmtRate, num } from '../../lib/num.js'
+import { num } from '../../lib/num.js'
 import { tagClass, tagStyle } from '../../lib/cardTags.js'
 import { isCardOpen, subscribeOpenCards, toggleCard } from '../../lib/openCards.js'
 import useLongPress from '../../lib/useLongPress.js'
@@ -45,31 +46,23 @@ function SideBox({ link, side, activeIp, rotating }) {
   const state = linkSideState(link, side)
 
   return (
-    <div className={'tnnode st-' + state.kind} title={state.title}>
-      <div className="tnhead">
-        <span className="tnn" dir="auto" title={link[side + '_name']}>
-          {link[side + '_name']}
+    <TunnelEnd name={link[side + '_name']} address={activeIp} state={state}>
+      <span className="tnend">
+        <span className={'rl ' + (isServer ? 'srv' : 'cli')}>
+          {isServer ? T('server') : T('client')}
         </span>
-        <span className="tnend">
-          <span className={'rl ' + (isServer ? 'srv' : 'cli')}>
-            {isServer ? T('server') : T('client')}
-          </span>
-          <span className="cprot">
-            {rotating ? (
-              <span className="rotmark" title={T('peer_rotating')}>
-                <Icon name="rotateTarget" />
-              </span>
-            ) : null}
-          </span>
-          <span className="stat">
-            <SideStatus link={link} side={side} />
-          </span>
+        <span className="cprot">
+          {rotating ? (
+            <span className="rotmark" title={T('peer_rotating')}>
+              <Icon name="rotateTarget" />
+            </span>
+          ) : null}
         </span>
-      </div>
-      <div className="tna mono cpv" title={T('tip_copy')} {...pressable((e) => copyText(activeIp, e))}>
-        {activeIp}
-      </div>
-    </div>
+        <span className="stat">
+          <SideStatus link={link} side={side} />
+        </span>
+      </span>
+    </TunnelEnd>
   )
 }
 
@@ -208,23 +201,10 @@ function CoreCard({ link, act, activeEdge, onEdit, onReload, onTag, register, se
         <CardBody open={open}>
           <DriftNote link={link} busy={busyAct === 'rebuild'} locked={!!busyAct} onRebuild={rebuild} />
 
-          <div className="tninfo">
-            <SideBox
-              link={link}
-              side={first}
-              activeIp={activeIp(first)}
-              rotating={link[first + '_ip_rot']}
-            />
-            <span className="tnarrow">
-              <Icon name="arrows" />
-            </span>
-            <SideBox
-              link={link}
-              side={second}
-              activeIp={activeIp(second)}
-              rotating={link[second + '_ip_rot']}
-            />
-          </div>
+          <TunnelEndpoints
+            left={<SideBox link={link} side={first} activeIp={activeIp(first)} rotating={link[first + '_ip_rot']} />}
+            right={<SideBox link={link} side={second} activeIp={activeIp(second)} rotating={link[second + '_ip_rot']} />}
+          />
 
           <CoreMeta link={link} />
           <CdnEdge link={link} activeEdge={activeEdge} onReload={onReload} />
@@ -235,29 +215,7 @@ function CoreCard({ link, act, activeEdge, onEdit, onReload, onTag, register, se
               <span>{T('tun_off_note')}</span>
             </div>
           ) : (
-            <div className="ltraf flat">
-              {link.rx_total != null || link.rx_bps != null ? (
-                <>
-                  <span className="din iso"><Icon name="rx" label="دریافت" /> {fmtRate(link.rx_bps)}</span>
-                  <span className="dout iso"><Icon name="tx" label="ارسال" /> {fmtRate(link.tx_bps)}</span>
-                </>
-              ) : (
-                <span className="muted" style={{ fontSize: 11 }}>
-                  {T('no_live_side')}
-                </span>
-              )}
-              <span className="tot">
-                {T('total')}{' '}
-                {link.rx_total != null || link.rx_bps != null ? (
-                  <span className="iso">
-                    <b className="din"><Icon name="rx" label="دریافت" /> {fmtBytes(link.rx_total)}</b>
-                    <b className="dout"><Icon name="tx" label="ارسال" /> {fmtBytes(link.tx_total)}</b>
-                  </span>
-                ) : (
-                  <b className="mono">—</b>
-                )}
-              </span>
-            </div>
+            <TunnelTraffic value={link} flat />
           )}
 
           <ActionRow act={act} warn={!!(link.cdn && link.cdn.ok === false)} />

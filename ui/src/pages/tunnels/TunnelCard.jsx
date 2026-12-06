@@ -4,7 +4,8 @@ import ActionRow from '../../components/ActionRow.jsx'
 import CardBody from '../../components/CardBody.jsx'
 import TagPicker from '../../components/TagPicker.jsx'
 import TunnelMeta from './TunnelMeta.jsx'
-import { copyText } from '../../components/CopyValue.jsx'
+import { TunnelEnd, TunnelEndpoints } from './TunnelEndpoints.jsx'
+import TunnelTraffic from './TunnelTraffic.jsx'
 import { linkSideState } from './sideHealth.js'
 import SideDot, { SideStatus } from './SideDot.jsx'
 import DriftNote from './DriftNote.jsx'
@@ -21,7 +22,7 @@ import { apiPost } from '../../lib/api.js'
 import { postError } from '../../lib/errors.js'
 import { confirmBox } from '../../lib/dialog.js'
 import { toast } from '../../lib/toast.js'
-import { fmtBytes, fmtRate, num } from '../../lib/num.js'
+import { num } from '../../lib/num.js'
 import { tagClass, tagStyle } from '../../lib/cardTags.js'
 import { isCardOpen, subscribeOpenCards, toggleCard } from '../../lib/openCards.js'
 import useLongPress from '../../lib/useLongPress.js'
@@ -31,19 +32,11 @@ import { checkable, pressable } from '../../lib/keys.js'
 function SideBox({ link, side }) {
   const state = linkSideState(link, side)
   return (
-    <div className={'tnnode st-' + state.kind} title={state.title}>
-      <div className="tnhead">
-        <span className="tnn" dir="auto" title={link[side + '_name']}>
-          {link[side + '_name']}
-        </span>
-        <span className="stat">
-          <SideStatus link={link} side={side} />
-        </span>
-      </div>
-      <div className="tna mono cpv" title={T('tip_copy')} {...pressable((e) => copyText(link[side + '_ip'], e))}>
-        {link[side + '_ip']}
-      </div>
-    </div>
+    <TunnelEnd name={link[side + '_name']} address={link[side + '_ip']} state={state}>
+      <span className="stat">
+        <SideStatus link={link} side={side} />
+      </span>
+    </TunnelEnd>
   )
 }
 
@@ -148,13 +141,10 @@ function TunnelCard({ link, act, onEdit, onReload, onTag, register, sel }) {
         <CardBody open={open}>
           <DriftNote link={link} busy={busyAct === 'rebuild'} locked={!!busyAct} onRebuild={rebuild} />
 
-          <div className="tninfo">
-            <SideBox link={link} side="a" />
-            <span className="tnarrow">
-              <Icon name="arrows" />
-            </span>
-            <SideBox link={link} side="b" />
-          </div>
+          <TunnelEndpoints
+            left={<SideBox link={link} side="a" />}
+            right={<SideBox link={link} side="b" />}
+          />
 
           <TunnelMeta link={link} />
 
@@ -164,29 +154,7 @@ function TunnelCard({ link, act, onEdit, onReload, onTag, register, sel }) {
               <span>{T('tun_off_note')}</span>
             </div>
           ) : (
-            <div className="ltraf">
-              {link.rx_total != null || link.rx_bps != null ? (
-                <>
-                  <span className="din iso"><Icon name="rx" label="دریافت" /> {fmtRate(link.rx_bps)}</span>
-                  <span className="dout iso"><Icon name="tx" label="ارسال" /> {fmtRate(link.tx_bps)}</span>
-                </>
-              ) : (
-                <span className="muted" style={{ fontSize: 11 }}>
-                  {T('no_live_side')}
-                </span>
-              )}
-              <span className="tot">
-                {T('total')}{' '}
-                {link.rx_total != null || link.rx_bps != null ? (
-                  <span className="iso">
-                    <b className="din"><Icon name="rx" label="دریافت" /> {fmtBytes(link.rx_total)}</b>
-                    <b className="dout"><Icon name="tx" label="ارسال" /> {fmtBytes(link.tx_total)}</b>
-                  </span>
-                ) : (
-                  <b className="mono">—</b>
-                )}
-              </span>
-            </div>
+            <TunnelTraffic value={link} />
           )}
 
           <ActionRow act={act} />

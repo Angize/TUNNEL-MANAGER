@@ -14,6 +14,14 @@ const stepStates = {
   offline: ['err', 'نود در دسترس نیست'],
 }
 
+export function nodeState(step, paused, stale) {
+  if (stale) return { kind: 'na', title: 'گزارش در دسترس نیست' }
+  if (!step) return { kind: 'na', title: 'در انتظار گزارش نود' }
+  const [tone, label] = stepStates[step.state]
+  const kind = tone === 'err' ? 'bad' : tone === 'ok' && !paused ? 'ok' : 'na'
+  return { kind, title: step.detail || (tone === 'ok' && paused ? 'متوقف شد' : label) }
+}
+
 export function RouteProgress({ row, data }) {
   const steps = [
     { key: 'saved', state: 'ok', label: 'ثبت مسیر در پنل' },

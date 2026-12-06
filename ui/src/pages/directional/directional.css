@@ -1,49 +1,39 @@
-.dir-state, .dir-endnames, .dir-meta dt, .dir-lane small {
+.direction-record .tsw {
+  border: 0;
+  padding: 0;
+}
+.route-status.ok {
+  background: var(--okw);
+  color: var(--ok-tx);
+}
+.route-status.bad {
+  background: var(--badw);
+  color: var(--bad-tx);
+}
+.route-details {
+  margin-top: 12px;
   color: var(--sub);
   font-size: 12px;
-}
-.dir-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.dir-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--sub);
-}
-.dir-dot.ok { background: var(--ok); }
-.dir-dot.bad { background: var(--bad); }
-.dir-meta, .dir-peers {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.dir-meta { margin: 0 0 12px; }
-.dir-meta dd { margin: 2px 0 0; font-weight: 650; }
-.dir-lane {
-  padding: 8px 0;
-  border-block-start: 1px solid var(--bord);
   overflow-wrap: anywhere;
 }
-.dir-lane > div:first-child {
+.route-details section {
+  border-top: 1px solid var(--bord);
+  padding-block: 8px;
+}
+.route-details strong, .route-details b {
+  color: var(--tx);
+}
+.route-network { margin-bottom: 6px; }
+.route-leg-ends {
   display: flex;
-  align-items: baseline;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 2px 12px;
+  margin-block: 3px;
 }
-.dir-lane > div:first-child small { margin-inline-start: auto; }
-.dir-peers { margin-block: 4px; font-size: 13px; }
-.dir-peers > div { display: grid; justify-items: start; }
-.dir-peers span { color: var(--sub); }
-.direction-record .cbody-in { padding-inline: 12px; }
+
 .direction-record { container-type: inline-size; }
-@container (max-width: 370px) {
-  .direction-record .nact {
-    grid-auto-flow: row;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+@container (max-width: 339px) {
+  .direction-record .hrow1 { flex-wrap: wrap; row-gap: 2px; }
+  .direction-record .hpeers { flex-basis: 100%; justify-content: flex-end; }
+  .direction-record .hname { max-width: 65%; }
 }
-.direction-record .nact .act { min-height: 44px; }
-.direction-record .fldhint, .direction-record .flderr { overflow-wrap: anywhere; }
