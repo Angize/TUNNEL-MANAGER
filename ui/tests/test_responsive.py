@@ -131,7 +131,7 @@ class ResponsivePanel(unittest.TestCase):
         if folder := os.environ.get("TNL_FIX_SHOTS"):
             dialog.screenshot(path=str(Path(folder) / "route-node-labels.png"))
         self.page.get_by_label("شبکهٔ داخلی مسیر").fill("10.242.4.0/30")
-        expect(self.page.get_by_label("تونل رابط")).to_contain_text("core4")
+        expect(self.page.get_by_label("تونل رابط آپلود")).to_contain_text("core4")
         self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"))
         if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
             self.page.screenshot(path=str(Path(folder) / "direction-mobile.png"))
@@ -175,7 +175,7 @@ class ResponsivePanel(unittest.TestCase):
         pick(upload, "نود مبدأ", "SHATEL")
         pick(upload, "کریر", "TCP")
         expect(upload.get_by_label("آی‌پی مبدأ و تونل")).to_contain_text("192.0.2.3")
-        self.assertEqual(self.page.get_by_label("تونل رابط").count(), 0)
+        self.assertEqual(self.page.get_by_label("تونل رابط آپلود").count(), 0)
         self.resize(1280, 850)
         if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
             self.page.screenshot(path=str(Path(folder) / "direction-desktop.png"))
@@ -185,8 +185,9 @@ class ResponsivePanel(unittest.TestCase):
                          ["i", "core1", "core2", "", "rev"])
         legs = card.locator(".route-leg")
         expect(legs).to_have_count(2)
-        self.assertEqual(legs.locator(".tnn").all_text_contents(), ["DE01", "SHATEL", "SHATEL", "DE01"])
-        self.assertEqual(legs.locator(".tna").all_text_contents(), ["192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.1"])
+        expect(card.get_by_role("region", name="آپلود به DE01").get_by_role("listitem")).to_have_count(1)
+        expect(legs.locator(".tnn")).to_have_text(["DE01", "SHATEL", "SHATEL", "DE01"])
+        expect(legs.locator(".tna")).to_have_text(["192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.1"])
         card.get_by_role("button", name="حذف", exact=True).click()
         self.page.get_by_role("button", name="حذف مسیر", exact=True).click()
         expect(self.page.locator(".direction-record")).to_have_count(0)
@@ -232,7 +233,7 @@ class ResponsivePanel(unittest.TestCase):
         for group, label, name in (("دانلود از SHATEL", "نود مقصد", "DE01"), ("آپلود به SHATEL", "نود مبدأ", "DE02")):
             dialog.get_by_role("group", name=group).get_by_label(label).click()
             self.page.get_by_role("radio", name=name, exact=True).click()
-        expect(dialog.get_by_label("تونل رابط")).to_be_disabled()
+        expect(dialog.get_by_label("تونل رابط آپلود")).to_be_disabled()
         expect(dialog.locator(".direction-bridge")).to_contain_text("bridge42 · چرخش آی‌پی")
         expect(dialog.get_by_role("button", name="ثبت مسیر")).to_be_disabled()
         self.resize(320, 844)
@@ -287,6 +288,9 @@ class ResponsivePanel(unittest.TestCase):
         expect(card.get_by_role("button", name="تست اتصال (پینگ)")).to_be_enabled()
         legs = card.locator(".route-leg")
         self.assertEqual(legs.locator("h4").all_text_contents(), ["دانلود از ایران", "آپلود به ایران"])
+        for leg in legs.all():
+            expect(leg.get_by_role("listitem")).to_have_count(1)
+            expect(leg.locator(".route-stage")).to_have_count(0)
         self.assertEqual(legs.locator(".tna").all_text_contents(), ["192.0.2.1", "192.0.2.2", "192.0.2.2", "192.0.2.1"])
         self.assertEqual(legs.locator(".ctag").all_text_contents(), ["AH", "ESP"])
         meta = card.locator(".route-meta")
@@ -360,23 +364,24 @@ class ResponsivePanel(unittest.TestCase):
             self.assertEqual(metrics(route), baseline)
             for box in route.locator(".hpeers .pn").all():
                 self.assertGreaterEqual(box.evaluate("e => e.offsetWidth"), 24)
-            legs = route.get_by_role("region")
-            self.assertEqual(legs.locator("h4").all_text_contents(), ["دانلود از DE01", "تونل رابط", "آپلود به DE01"])
-            for index, (member, profile, names, ips) in enumerate((
-                    ("core1", "RAW · ESP", ["DE01","SHATEL"], ["192.0.2.1","198.51.100.2"]),
-                    ("native41", "GRE", ["SHATEL","RESP-01"], ["198.51.100.5","203.0.113.6"]),
-                    ("core40", "RAW · AH", ["RESP-01","DE01"], ["203.0.113.3","192.0.2.4"]))):
-                leg = legs.nth(index)
-                expect(leg.locator(".route-member")).to_have_text(member)
-                expect(leg.locator(".ctag")).to_have_text(profile)
-                self.assertEqual(leg.locator(".route-role").all_text_contents(), ["مبدأ","مقصد"])
-                self.assertEqual(leg.locator(".tnn").all_text_contents(), names)
-                self.assertEqual(leg.locator(".tna").all_text_contents(), ips)
-                self.assertTrue(leg.evaluate("""e => {
+            download = route.get_by_role("region", name="دانلود از DE01", exact=True)
+            upload = route.get_by_role("region", name="آپلود به DE01", exact=True)
+            expect(route.get_by_role("region")).to_have_count(2)
+            expect(download.get_by_role("listitem")).to_have_count(1)
+            expect(upload.get_by_role("listitem")).to_have_count(2)
+            expect(upload.locator(".route-stage")).to_have_text(["۱. ارسال به نود رابط", "۲. ارسال از رابط به مقصد"])
+            for hop, member, profile, names, ips in (
+                    (download.get_by_role("listitem"), "core1", "RAW · ESP", ["DE01","SHATEL"], ["192.0.2.1","198.51.100.2"]),
+                    (upload.get_by_role("listitem").first, "native41", "GRE", ["SHATEL","RESP-01"], ["198.51.100.5","203.0.113.6"]),
+                    (upload.get_by_role("listitem").last, "core40", "RAW · AH", ["RESP-01","DE01"], ["203.0.113.3","192.0.2.4"])):
+                expect(hop.locator(".route-member")).to_have_text(member)
+                expect(hop.locator(".ctag")).to_have_text(profile)
+                expect(hop.locator(".route-role")).to_have_text(["فرستنده", "گیرنده"])
+                expect(hop.locator(".tnn")).to_have_text(names)
+                expect(hop.locator(".tna")).to_have_text(ips)
+                self.assertTrue(hop.evaluate("""e => {
                     const [from, to] = [...e.querySelectorAll('.route-end')].map(n => n.getBoundingClientRect())
-                    const arrow = e.querySelector('.tnarrow')
-                    const a = arrow.getBoundingClientRect()
-                    return from.left >= a.right && a.left >= to.right && new DOMMatrix(getComputedStyle(arrow).transform).a < 0
+                    return from.left >= to.right
                 }"""))
             expect(route.locator(".hpeers")).to_contain_text("ورودی DE01")
             expect(route.get_by_label("ترافیک مسیر")).to_have_count(1)
@@ -386,7 +391,7 @@ class ResponsivePanel(unittest.TestCase):
             detail = route.get_by_role("button", name="جزئیات مسیر و مراحل اعمال")
             self.click_route_action(route, "جزئیات مسیر و مراحل اعمال")
             expect(detail).to_have_attribute("aria-expanded","true")
-            expect(legs.nth(1).locator(".route-leg-meta")).to_contain_text("192.168.1.0/24")
+            expect(upload.get_by_role("listitem").first.locator(".route-leg-meta")).to_contain_text("192.168.1.0/24")
             info = route.locator(".route-meta")
             expect(info.locator("dt")).to_have_text(["آی‌پی داخلی DE01", "آی‌پی داخلی SHATEL", "شبکهٔ داخلی مسیر", "اندازهٔ بسته"])
             expect(info.locator("dd")).to_have_text(["10.240.0.1", "10.240.0.2", "10.240.0.0/30", "1180 بایت"])
@@ -562,7 +567,7 @@ class ResponsivePanel(unittest.TestCase):
                 rid = "bridge-" + payload["type"]
                 paths.append(path(rid, source, target))
                 acts["new:" + payload["type"]].update(state="done", link=rid)
-                via = modal.get_by_label("تونل رابط", exact=True)
+                via = modal.get_by_label("تونل رابط آپلود", exact=True)
                 if not native:
                     expect(via).to_contain_text(rid)
                 else:

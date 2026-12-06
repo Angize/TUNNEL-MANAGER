@@ -192,7 +192,7 @@ export default function DirectionalPage({ active }) {
         <UnavailablePaths paths={connected} />
       </>}
       <div className={needsVia ? "direction-bridge" : undefined}>
-        {needsVia && <Field first label="تونل رابط" hint={'از ' + at(data, exit) + ' به ' + at(data, relay)}>
+        {needsVia && <Field first label="تونل رابط آپلود" hint={'از ' + at(data, exit) + ' به ' + at(data, relay)}>
           <Select value={via} disabled={!vias.length} placeholder={bridges.length ? 'انتخاب تونل رابط' : 'ابتدا یک تونل بین این دو نود بسازید'}
             items={vias.map(p => ({ v: p.id, label: p.name + ' · ' + carrier(p, exit) }))} onChange={v => edit({ via: v })} />
         </Field>}

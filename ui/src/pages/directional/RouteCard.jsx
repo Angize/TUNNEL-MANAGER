@@ -18,8 +18,8 @@ import { at, carrier, laneHeading, other, pathIP } from './path.js'
 import { nodeState, RouteProgress } from './RouteProgress.jsx'
 import './directional.css'
 
-function RouteLane({ lane, data, stateFor, details }) {
-  const { label, icon, path, from, to } = lane
+function RouteHop({ hop, data, stateFor, details, children }) {
+  const { path, from, to } = hop
   const profile = path && carrier(path, from)
   const family = profile?.split(' ')[0].toLowerCase()
   function end(node, role) {
@@ -30,21 +30,34 @@ function RouteLane({ lane, data, stateFor, details }) {
     </div>
   }
 
-  return <section className={'tnnode route-leg ' + icon} aria-label={label}>
+  return <li className="route-hop">
     <div className="route-leg-head">
-      <h4><Icon name={icon} />{label}</h4>
+      {children}
       {path ? <bdi className="route-member">{path.name}</bdi> : <span className="flderr">تونل عضو حذف شده است</span>}
       {profile && <bdi className={'ctag ' + family + ' c-' + family}>{profile}</bdi>}
     </div>
     <div className="route-ends" dir="rtl">
-      {end(from, 'مبدأ')}
-      <span className="tnarrow" aria-hidden="true"><Icon name="forward" /></span>
-      {end(to, 'مقصد')}
+      {end(from, 'فرستنده')}
+      {end(to, 'گیرنده')}
     </div>
     {details && path && <div className="route-leg-meta">
       <span>شبکهٔ تونل عضو <CopyValue text={path.subnet} /></span>
       {path.edge && <span>آی‌پی لبه <CopyValue text={path.edge} /></span>}
     </div>}
+  </li>
+}
+
+function RouteLane({ lane, data, stateFor, details }) {
+  const { label, icon, hops } = lane
+  const heading = <h4><Icon name={icon} />{label}</h4>
+  const relayed = hops.length > 1
+  return <section className={'tnnode route-leg ' + icon} aria-label={label}>
+    {relayed && heading}
+    <ol className="route-hops" role="list">
+      {hops.map((hop, index) => <RouteHop key={hop.id} hop={hop} data={data} stateFor={stateFor} details={details}>
+        {relayed ? <span className="route-stage">{index === 0 ? '۱. ارسال به نود رابط' : '۲. ارسال از رابط به مقصد'}</span> : heading}
+      </RouteHop>)}
+    </ol>
   </section>
 }
 
@@ -103,9 +116,11 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
   const message = result?.revision === row.revision ? result?.message : null
   const ingressName = at(data, row.ingress)
   const lanes = [
-    { key: 'up', ...laneHeading(ingressName, false), path: up, from: row.ingress, to: exit },
-    ...(row.via ? [{ key: 'via', label: 'تونل رابط', icon: 'route', path: via, from: exit, to: relay }] : []),
-    { key: 'down', ...laneHeading(ingressName, true), path: down, from: relay, to: row.ingress },
+    { ...laneHeading(ingressName, false), hops: [{ id: row.up, path: up, from: row.ingress, to: exit }] },
+    { ...laneHeading(ingressName, true), hops: [
+      ...(row.via ? [{ id: row.via, path: via, from: exit, to: relay }] : []),
+      { id: row.down, path: down, from: relay, to: row.ingress },
+    ] },
   ]
 
   async function run(action) {
@@ -142,7 +157,7 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
 
   return <AccordionCard id={'dir-' + row.id} className={'acc direction-record' + (row.paused ? ' off' : '')} headerControl={control} head={head}>
     <div className="route-legs">
-      {lanes.map(lane => <RouteLane key={lane.key} lane={lane} data={data} stateFor={stateFor} details={details} />)}
+      {lanes.map(lane => <RouteLane key={lane.icon} lane={lane} data={data} stateFor={stateFor} details={details} />)}
     </div>
     <dl className="route-meta">
       <div><dt>آی‌پی داخلی <bdi>{ingressName}</bdi></dt><dd><CopyValue text={hostAddress(row.subnet, 1).split('/')[0]} /></dd></div>
