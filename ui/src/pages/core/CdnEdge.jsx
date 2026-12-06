@@ -112,7 +112,7 @@ function Row({ label, tag, value }) {
 function portTag(providers, cdn) {
   if (providers.length !== 1) return ''
   if (providers[0] !== 'cf') return T('cdn_port_rec')
-  return T(cfWantsRule(cdn.port, cdn.tls) ? 'cdn_port_rule' : 'cdn_port_none')
+  return T(cfWantsRule(cdn.port, cdn.tls && !cdn.http_direct_return) ? 'cdn_port_rule' : 'cdn_port_none')
 }
 
 function Drawer({ link, cdn, view, onReload }) {

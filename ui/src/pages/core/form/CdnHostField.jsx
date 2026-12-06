@@ -119,7 +119,7 @@ function EdgePick({ form, patch, edges, managed }) {
           </div>
         )}
       </Field>
-      {managed && form.cdnOwner === 'cf' && tls && !auto && port && port !== 443 ? (
+      {managed && form.cdnOwner === 'cf' && tls && !form.DirectReturn && !auto && port && port !== 443 ? (
         <WarnCap tone="gold" text={T('cdn_cf_443')} />
       ) : null}
     </div>
@@ -166,7 +166,7 @@ export default function CdnHostField({ form, keys, serverIp, patch, onMade }) {
         <>
           <PlacedNote
             provider={form.cdnOwner}
-            hostSsl={form.cdnOwner === 'cf' && !(keys && keys.cf && keys.cf.ssl_mode === 'zone')}
+            hostSsl={form.cdnOwner === 'cf' && (form.DirectReturn || keys?.cf?.ssl_mode !== 'zone')}
           />
           <ZoneNotes form={form} zones={[{ provider: form.cdnOwner, zone: form.cdnZone }]} />
         </>

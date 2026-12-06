@@ -11025,6 +11025,7 @@ _CF_HOST_RE = re.compile(r'"([^"]+)"')
 _CF_PORT = "tnl_p"
 _CF_PORT_RE = re.compile("^%s([0-9]+)$" % _CF_PORT)
 _CF_SSL_REF = "tnl_ssl"
+_CF_FULL_REF = "tnl_ssl_full"
 _CF_ORIGIN = "http_request_origin"
 _CF_CONFIG = "http_config_settings"
 _CDN_SSL_MODES = ("host", "zone")
@@ -11339,7 +11340,7 @@ def _cdn_prepare(d, L):
 def _cdn_check(wants, extra, srv_ip, lid):
     if not wants:
         return
-    if extra.get("ws_tls") and any(w["provider"] == "cf" for w in wants):
+    if extra.get("ws_tls") and not extra.get("http_direct_return") and any(w["provider"] == "cf" for w in wants):
         groups = extra.get("ws_edge_ip_groups") or {}
         for edge in extra.get("ws_edge_ips") or [extra.get("edge_ip")]:
             if groups.get(edge, "cf") != "cf":
@@ -11405,7 +11406,8 @@ _CDN_SAME_KEYS = ("provider", "zone", "host", "ip", "port", "tls", "carrier")
 
 
 def _cdn_wire(ip, port, extra):
-    return {"ip": ip, "port": int(port), "tls": bool(extra.get("ws_tls")), "carrier": extra.get("cdn_carrier") or "ws"}
+    return {"ip": ip, "port": int(port), "tls": bool(extra.get("ws_tls")), "carrier": extra.get("cdn_carrier") or "ws",
+            "http_direct_return": bool(extra.get("http_direct_return"))}
 
 
 def _cdn_state(want, ip, port, extra, cur=None):
@@ -11420,10 +11422,6 @@ def _cdn_state(want, ip, port, extra, cur=None):
 
 def _cdn_states(c):
     return list((c or {}).get("hosts") or []) if (c or {}).get("pool") else [c] if c else []
-
-
-def _cdn_top_base(c):
-    return {k: c[k] for k in ("pool", "ip", "port", "tls", "carrier")}
 
 
 def _cdn_pool_top(base, hosts):
@@ -11448,7 +11446,7 @@ def _cdn_new_state(wants, extra, srv_ip, old):
 
 def _cdn_moved(c, ip, port):
     if c.get("pool"):
-        return _cdn_pool_top(dict(_cdn_top_base(c), ip=ip, port=port), [dict(s, ip=ip, port=port, ok=False) for s in c["hosts"]])
+        return _cdn_pool_top(dict(c, ip=ip, port=port), [dict(s, ip=ip, port=port, ok=False) for s in c["hosts"]])
     return dict(c, ip=ip, port=port, ok=False)
 
 
@@ -11456,12 +11454,20 @@ def _cdn_ssl_mode():
     return (_cdn_keys().get("cf") or {}).get("ssl_mode") or "host"
 
 
+def _cf_ssl_ref(st):
+    if st.get("http_direct_return"):
+        return _CF_FULL_REF
+    if st.get("tls") and _cdn_ssl_mode() == "host":
+        return _CF_SSL_REF
+    return None
+
+
 def _cdn_uptodate(st):
     if st.get("pool"):
         return all(map(_cdn_uptodate, st["hosts"]))
     a = st.get("applied") or {}
     return (bool(st.get("ok")) and bool(a) and all(a.get(k) == st.get(k) for k in _CDN_SAME_KEYS)
-            and (a.get("provider") != "cf" or bool(a.get("ssl_ref")) == (bool(st.get("tls")) and _cdn_ssl_mode() == "host")))
+            and (a.get("provider") != "cf" or a.get("ssl_ref") == _cf_ssl_ref(st)))
 
 
 class _CdnJournal:
@@ -11521,8 +11527,8 @@ def _do_read(prov):
     return tx("خواندن از {0}", "reading from {0}", CDN_NAMES[prov])
 
 
-def _cf_ssl_said(names):
-    return tx("SSL فقط برای {0}: Flexible (Configuration Rule)", "SSL for {0} only: Flexible (Configuration Rule)", names)
+def _cf_ssl_said(names, ref=_CF_SSL_REF):
+    return f"حالت رمزنگاری مبدأ برای {names} روی {_cf_ssl_mode(ref)} تنظیم شد"
 
 
 def _rec_show(prov, r):
@@ -11610,9 +11616,13 @@ def _cf_rule_body(port, hosts):
             "action": "route", "action_parameters": {"origin": {"port": int(port)}}, "enabled": True}
 
 
-def _cf_ssl_body(hosts):
-    return {"ref": _CF_SSL_REF, "description": CDN_MARK + " ssl", "expression": _cf_host_expr(hosts), "action": "set_config",
-            "action_parameters": {"ssl": "flexible"}, "enabled": True}
+def _cf_ssl_mode(ref):
+    return "full" if ref == _CF_FULL_REF else "flexible"
+
+
+def _cf_ssl_body(hosts, ref=_CF_SSL_REF):
+    return {"ref": ref, "description": CDN_MARK + " ssl " + _cf_ssl_mode(ref), "expression": _cf_host_expr(hosts), "action": "set_config",
+            "action_parameters": {"ssl": _cf_ssl_mode(ref)}, "enabled": True}
 
 
 def _cf_put_rule(cred, zid, phase, rs, rule, body, jr, label, said):
@@ -11640,8 +11650,8 @@ def _cf_config_room(z, cfg, srule):
     cap = CF_RULE_CAPS.get(z["plan"])
     if not srule and cap and len((cfg or {}).get("rules") or []) >= cap:
         raise Bad("cdn_config_rules_full",
-                  "جای Configuration Rule تازه در «{0}» نیست — {1} از {1} قانونِ تنظیماتِ پلن پر است؛ یکی را پاک کن یا در «تنظیمات › CDN» حالتِ SSL را «کلِ دامنه» کن",
-                  "there is no room for a Configuration Rule on '{0}' — {1} of {1} config rules of the plan are used; delete one or set the SSL mode to the whole zone under Settings › CDN",
+                  "جای Configuration Rule تازه در «{0}» نیست — {1} از {1} قانونِ تنظیماتِ پلن پر است؛ برای ساخت این قانون یک جای خالی لازم است",
+                  "there is no room for a Configuration Rule on '{0}' — {1} of {1} config rules of the plan are used; one free slot is needed to create this rule",
                   z["name"], cap)
 
 
@@ -11654,8 +11664,8 @@ def _cf_ref_port(rule):
     return int(m.group(1)) if m else 0
 
 
-def _cf_wants_rule(port, tls):
-    return not (tls and int(port) == 80)
+def _cf_wants_rule(port, flexible):
+    return not (flexible and int(port) == 80)
 
 
 def _cf_rules_path(zid, rs, rule=None):
@@ -11740,13 +11750,16 @@ def _cf_apply(cred, zone, items, ctx, jr):
     zid, ip, port = z["id"], ctx["ip"], ctx["port"]
     hosts = [w["host"] for w, _cur in items]
     names = tx_join("، ", hosts, ", ")
-    host_ssl = ctx["tls"] and _cdn_ssl_mode() == "host"
+    ssl_ref = _cf_ssl_ref(ctx)
+    host_ssl = bool(ssl_ref)
+    read_config = host_ssl or any((cur or {}).get("ssl_ref") or (_M.cdn_hosts.get(want["host"]) or {}).get("ssl")
+                                  for want, cur in items)
     got = _cdn_read(cred, z, hosts, dict(_cf_zone_jobs(cred, zid, ctx["tls"], ctx["carrier"], host_ssl),
                                          rs=lambda: _cf_entry(cred, zid),
-                                         cfg=(lambda: _cf_entry(cred, zid, _CF_CONFIG)) if host_ssl else None))
+                                         cfg=(lambda: _cf_entry(cred, zid, _CF_CONFIG)) if read_config else None))
     _cdn_unblocked("cf", z["name"], got, ctx["tls"])
     rs = got["rs"]
-    need = _cf_wants_rule(port, ctx["tls"])
+    need = _cf_wants_rule(port, ctx["tls"] and ssl_ref != _CF_FULL_REF)
     rule = _cf_rule(rs, _cf_rule_ref(port)) if need else None
     moved = _cf_port_rules(rs, set(hosts), rule)
     cap = CF_RULE_CAPS.get(z["plan"])
@@ -11755,9 +11768,12 @@ def _cf_apply(cred, zone, items, ctx, jr):
                   "there is no room for another Origin Rule on '{0}' — {1} of {1} rules of the plan are used; delete one or use a port the panel already has a rule for",
                   z["name"], cap)
     cfg = got.get("cfg")
-    srule = _cf_rule(cfg, _CF_SSL_REF)
+    srule = _cf_rule(cfg, ssl_ref) if host_ssl else None
+    other = _cf_rule(cfg, _CF_SSL_REF if ssl_ref == _CF_FULL_REF else _CF_FULL_REF)
     if host_ssl:
-        _cf_config_room(z, cfg, srule)
+        releases_slot = other and _cf_hosts(other) <= set(hosts)
+        if not releases_slot:
+            _cf_config_room(z, cfg, srule)
     mine = _cdn_mine("cf", items, got)
     rids = {}
     for host in hosts:
@@ -11776,9 +11792,10 @@ def _cf_apply(cred, zone, items, ctx, jr):
             jr.did(tx("رکوردِ {0} ← {1}", "record {0} → {1}", host, ip),
                    lambda rid=rid, old=old: _cf(cred, "PATCH", "/zones/%s/dns_records/%s" % (zid, rid), old))
         rids[host] = rid
+    _cf_take_out(cred, zid, cfg, other, set(hosts), jr)
     if host_ssl:
-        _cf_put_rule(cred, zid, _CF_CONFIG, cfg, srule, _cf_ssl_body(_cf_hosts(srule) | set(hosts)), jr, _DO_SSL_RULE,
-                     _cf_ssl_said(names))
+        _cf_put_rule(cred, zid, _CF_CONFIG, cfg, srule, _cf_ssl_body(_cf_hosts(srule) | set(hosts), ssl_ref), jr, _DO_SSL_RULE,
+                     _cf_ssl_said(names, ssl_ref))
     elif ctx["tls"]:
         if got["auto"] == "auto":
             jr.doing(tx("خاموش‌کردنِ «SSL خودکار»", "turning Automatic SSL/TLS off"))
@@ -11802,7 +11819,7 @@ def _cf_apply(cred, zone, items, ctx, jr):
                      tx("گذاشتنِ قانونِ پورت", "setting the port rule"),
                      tx("Origin Rule: {0} در قانونِ پورتِ {1}", "Origin Rule: {0} in the rule of port {1}", names, port))
     return [{"provider": "cf", "zone": z["name"], "zone_id": zid, "host": host, "record_id": rids[host], "ip": ip, "port": port,
-             "tls": ctx["tls"], "carrier": ctx["carrier"], **({"ssl_ref": _CF_SSL_REF} if host_ssl else {})} for host in hosts]
+             "tls": ctx["tls"], "carrier": ctx["carrier"], **({"ssl_ref": ssl_ref} if host_ssl else {})} for host in hosts]
 
 
 def _ar_body(label, ip, port):
@@ -12018,7 +12035,8 @@ def _cdn_strip_ssl(cred, st, jr):
     zid = st.get("zone_id")
     jr.doing(tx("خواندنِ قانونِ SSL", "reading the SSL rule"))
     rs = _cf_entry(cred, zid, _CF_CONFIG)
-    _cf_take_out(cred, zid, rs, _cf_rule(rs, _CF_SSL_REF), {st.get("host")}, jr)
+    for ref in (_CF_SSL_REF, _CF_FULL_REF):
+        _cf_take_out(cred, zid, rs, _cf_rule(rs, ref), {st.get("host")}, jr)
 
 
 def _cf_take_out(cred, zid, rs, rule, gone, jr):
@@ -12026,7 +12044,7 @@ def _cf_take_out(cred, zid, rs, rule, gone, jr):
     gone = hosts & gone
     if not gone:
         return
-    ssl = rule.get("ref") == _CF_SSL_REF
+    ssl = rule.get("ref") in (_CF_SSL_REF, _CF_FULL_REF)
     path = _cf_rules_path(zid, rs, rule)
     old = {k: rule[k] for k in _CF_RULE_KEEP if k in rule}
     left = hosts - gone
@@ -12041,7 +12059,7 @@ def _cf_take_out(cred, zid, rs, rule, gone, jr):
         return
     if ssl:
         jr.doing(tx("برداشتن از قانونِ SSL", "taking it out of the SSL rule"))
-        _cf(cred, "PATCH", path, _cf_ssl_body(left))
+        _cf(cred, "PATCH", path, _cf_ssl_body(left, rule["ref"]))
         said = tx("{0} از قانونِ SSL برداشته شد", "{0} taken out of the SSL rule", names)
     else:
         jr.doing(tx("برداشتن از قانونِ پورت", "taking it out of the port rule"))
@@ -12211,7 +12229,7 @@ def _cdn_unsynced(lid, left):
     def mark(x):
         c = x.get("cdn")
         if c:
-            x["cdn"] = _cdn_pool_top(_cdn_top_base(c), [one(s) for s in c["hosts"]]) if c.get("pool") else one(c)
+            x["cdn"] = _cdn_pool_top(c, [one(s) for s in c["hosts"]]) if c.get("pool") else one(c)
     _cdn_store(lid, mark, {})
 
 
@@ -12283,7 +12301,8 @@ def _cdn_unclaim(host, lid):
 
 def _cdn_args(name, st):
     return ({"provider": st["provider"], "zone": st["zone"], "host": st["host"]},
-            {"name": name, "ip": st["ip"], "port": st["port"], "tls": st["tls"], "carrier": st["carrier"]})
+            {"name": name, "ip": st["ip"], "port": st["port"], "tls": st["tls"], "carrier": st["carrier"],
+              "http_direct_return": bool(st.get("http_direct_return"))})
 
 
 def _cdn_base(st, want):
@@ -12314,7 +12333,7 @@ def _cdn_run(L, st, h=None):
         for i, new in zip(idx, news):
             out[i] = dict(states[i], ok=True, code="", error="", error_en="", applied=new)
             hosts[new["host"]] = _cdn_host_after(new, L["id"])
-    done = _cdn_pool_top(_cdn_top_base(st), out) if st.get("pool") else out[0]
+    done = _cdn_pool_top(st, out) if st.get("pool") else out[0]
     return done, _cdn_release(st, done, L["id"], h), hosts, notes
 
 
@@ -12827,11 +12846,11 @@ def _cdn_pick(cred, z, n):
               n, z["name"])
 
 
-def _cdn_notes(cred, z, tls, carrier):
+def _cdn_notes(cred, z, tls, carrier, direct):
     prov, zn = cred["prov"], z["name"]
     notes = []
     if prov == "cf":
-        host_ssl = tls and _cdn_ssl_mode() == "host"
+        host_ssl = _cf_ssl_ref({"tls": tls, "http_direct_return": direct})
         got = _cdn_gather(_cf_zone_jobs(cred, z["id"], tls, carrier, host_ssl))
         if tls and not host_ssl and (got["ssl"] != "flexible" or got["auto"] == "auto"):
             notes.append(tx("SSLِ کلِ «{0}» الان {1} است و موقعِ ذخیرهٔ تونل Flexible می‌شود{2} — هر سایتِ دیگری روی این دامنه هم Flexible می‌شود",
@@ -12858,7 +12877,8 @@ def _cdn_notes(cred, z, tls, carrier):
 def api_cdn_notes(d):
     cred = _cdn_cred(_cdn_prov(d.get("provider")))
     carrier = _cdn_carrier(d, None)
-    return {"ok": True, "notes": _cdn_notes(cred, _cdn_zone(cred, _cdn_zone_name(d.get("zone"))), bool(d.get("ws_tls")), carrier)}
+    return {"ok": True, "notes": _cdn_notes(cred, _cdn_zone(cred, _cdn_zone_name(d.get("zone"))), bool(d.get("ws_tls")), carrier,
+                                           bool(d.get("http_direct_return")))}
 
 
 def api_cdn_ports(d):

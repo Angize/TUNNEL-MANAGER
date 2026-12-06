@@ -53,7 +53,7 @@ export function autoPort(infos) {
   return fit ? fit[0] : 0
 }
 
-function portVerdict(infos, port, tls) {
+function portVerdict(infos, port, flexible) {
   const taken = infos[0].taken
   const many = infos.length > 1
   if (!port) {
@@ -68,7 +68,7 @@ function portVerdict(infos, port, tls) {
     return slot({ kind: 'auto_new', tone: 'gold', next: infos })
   }
   if (taken[port]) return { kind: 'taken', tone: 'no', p: port, t: taken[port] }
-  if (!cfWantsRule(port, tls)) return { kind: 'none', tone: 'ok', p: port }
+  if (!cfWantsRule(port, flexible)) return { kind: 'none', tone: 'ok', p: port }
   const miss = infos.filter((i) => !ruled(i, port))
   const blocked = miss.filter((i) => !room(i))
   if (blocked.length) return { kind: 'full', tone: 'no', p: port, z: names(blocked), f: fills(blocked, used) }
@@ -138,10 +138,10 @@ function chipSub(infos, port, hits) {
   return hits === infos.length ? T('cpr_in_all') : TF('cpr_in_some', { n: formatNumber(hits), m: formatNumber(infos.length) })
 }
 
-export default function CdnPortRules({ infos, port, tls, bad, onPick }) {
+export default function CdnPortRules({ infos, port, flexible, bad, onPick }) {
   if (!infos) return null
   const typed = intOf(port)
-  const v = bad ? null : portVerdict(infos, typed, tls)
+  const v = bad ? null : portVerdict(infos, typed, flexible)
   const next = new Set(v && v.next ? v.next.map((i) => i.zone) : [])
   const many = infos.length > 1
   const list = ports(infos)

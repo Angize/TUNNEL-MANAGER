@@ -94,7 +94,7 @@ function Ws({ form, cfg, sides, live, cdnKeys, cdnOwners, serverIp, onCdnMade, p
           ))}
       </Tiles>
       {directReturnAvailable(form) && <SwitchRow on={form.DirectReturn} title="آپلود مستقیم و دانلود از CDN"
-        note={`از ${server} به ${client} مستقیم و از ${client} به ${server} از طریق CDN. لبه باید به پورت تونل روی ${server} وصل شود.`}
+        note={`از ${server} به ${client} مستقیم و از ${client} به ${server} از طریق CDN. هر دو اتصال روی پورت همین تونل در ${server} پذیرفته می‌شوند.`}
         onToggle={() => patch({ DirectReturn: !form.DirectReturn })} />}
       <WorkersSection form={form} cfg={cfg} sides={sides} patch={patch} />
       <CdnShape form={form} enums={cfg.enums} patch={patch} />

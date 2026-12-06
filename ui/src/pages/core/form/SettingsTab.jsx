@@ -168,7 +168,7 @@ export default function SettingsTab({
           <CdnPortRules
             infos={portRules}
             port={form.port}
-            tls={!!form.WsTls}
+            flexible={form.WsTls && !form.DirectReturn}
             bad={!!portError}
             onPick={(v) => patch({ port: v, portAuto: false })}
           />
