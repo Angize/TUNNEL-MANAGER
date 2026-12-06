@@ -289,6 +289,9 @@ class ResponsivePanel(unittest.TestCase):
         self.assertEqual(legs.locator("h4").all_text_contents(), ["دانلود از ایران", "آپلود به ایران"])
         self.assertEqual(legs.locator(".tna").all_text_contents(), ["192.0.2.1", "192.0.2.2", "192.0.2.2", "192.0.2.1"])
         self.assertEqual(legs.locator(".ctag").all_text_contents(), ["AH", "ESP"])
+        meta = card.locator(".route-meta")
+        expect(meta.locator("dt")).to_have_text(["آی‌پی داخلی ایران", "آی‌پی داخلی خارج"])
+        expect(meta.locator("dd")).to_have_text(["10.241.8.1", "10.241.8.2"])
         def confirm(name, role="button"):
             card.get_by_role(role, name=name).click()
             self.page.get_by_role("alertdialog").get_by_role("button", name=name).click()
@@ -385,6 +388,7 @@ class ResponsivePanel(unittest.TestCase):
             expect(detail).to_have_attribute("aria-expanded","true")
             expect(legs.nth(1).locator(".route-leg-meta")).to_contain_text("192.168.1.0/24")
             info = route.locator(".route-meta")
+            expect(info.locator("dt")).to_have_text(["آی‌پی داخلی DE01", "آی‌پی داخلی SHATEL", "شبکهٔ داخلی مسیر", "اندازهٔ بسته"])
             expect(info.locator("dd")).to_have_text(["10.240.0.1", "10.240.0.2", "10.240.0.0/30", "1180 بایت"])
             positions = info.locator("dt").evaluate_all("ds => ds.map(d => [d.offsetTop, d.offsetWidth])")
             self.assertEqual(positions[0], positions[1])
