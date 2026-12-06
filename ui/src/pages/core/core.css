@@ -113,12 +113,6 @@
   direction: ltr;
 }
 
-.ltraf.flat {
-  margin-top: 6px;
-  padding-top: 0;
-  border-top: 0;
-}
-
 .warncap.emwarn {
   display: block;
   text-align: center;

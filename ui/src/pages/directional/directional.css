@@ -105,7 +105,6 @@
   font-size: 13px;
   font-weight: 650;
 }
-.direction-record .ltraf { border-top-style: solid; }
 
 .direction-record { container-type: inline-size; }
 @container (max-width: 339px) {
