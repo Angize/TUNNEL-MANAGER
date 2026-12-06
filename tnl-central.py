@@ -10158,12 +10158,12 @@ def _direction_plan(row, links, paths=None):
     ends = {ingress: plan("entry", down_rx, up_tx)}
     if exit_node == relay:
         if row.get("via"):
-            raise Bad("direction_via", "وقتی دو مسیر به یک نود می‌رسند، رابط بین نودهای خارجی لازم نیست.")
+            raise Bad("direction_via", "وقتی دو مسیر به یک نود می‌رسند، تونل رابط لازم نیست.")
         ends[exit_node] = plan("exit", up_rx, down_tx)
     else:
         target, via_tx, via_rx = leg("via", exit_node)
         if target != relay:
-            raise Bad("direction_via", "تونل رابط باید دو نود خارجی انتخاب‌شده را به هم وصل کند.")
+            raise Bad("direction_via", "تونل رابط باید دو نود مقابل ورودی را به هم وصل کند.")
         ends[exit_node] = plan("exit", up_rx, via_tx)
         ends[relay] = plan("relay", via_rx, down_tx)
     return ends
