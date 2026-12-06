@@ -7,6 +7,7 @@ import Icon from '../../components/Icon.jsx'
 import { apiPost } from '../../lib/api.js'
 import { confirmBox } from '../../lib/dialog.js'
 import { postError } from '../../lib/errors.js'
+import { openCard } from '../../lib/openCards.js'
 import { T } from '../../i18n/fa.js'
 import speedResult from '../../lib/speedResult.js'
 import { hostAddress } from '../../lib/subnet.js'
@@ -15,7 +16,7 @@ import { useActionBusy } from '../../lib/useBusy.js'
 import { TunnelEndContent } from '../tunnels/TunnelEndpoints.jsx'
 import TunnelTraffic from '../tunnels/TunnelTraffic.jsx'
 import { at, carrier, laneHeading, other, pathIP } from './path.js'
-import { nodeState, RouteProgress } from './RouteProgress.jsx'
+import { nodeState, routeProgress, RouteProgress } from './RouteProgress.jsx'
 import './directional.css'
 
 function RouteHop({ hop, data, stateFor, details, children }) {
@@ -94,6 +95,12 @@ function pingResult({ received, sent, rtt_ms }) {
   }
 }
 
+const requestLabels = {
+  enable: 'ارسال درخواست روشن کردن مسیر',
+  disable: 'ارسال درخواست توقف مسیر',
+  rebuild: 'ارسال درخواست بازسازی مسیر',
+}
+
 const confirmAction = {
   reset: ['شمارنده‌های مصرف این مسیر صفر شوند؟', 'صفر کردن مصرف'],
   rebuild: ['مسیر بازسازی شود؟ اتصال هنگام بازسازی موقتاً قطع می‌شود.', 'بازسازی مسیر'],
@@ -104,11 +111,13 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
   const [busy, withBusy] = useActionBusy()
   const [details, setDetails] = useState(false)
   const [result, setResult] = useState(null)
+  const [submitting, setSubmitting] = useState('')
   const [up, down, via] = [row.up, row.down, row.via].map(id => byId.get(id))
   const exit = other(up, row.ingress), relay = other(down, row.ingress)
   const stateFor = node => nodeState(row.steps.find(s => s.node === node), row.paused, stale)
-  const failed = !!row.error || row.steps.some(s => nodeState(s, row.paused, false).kind === 'bad')
-  const complete = !stale && !failed && row.steps.length > 0 && row.steps.every(s => s.state === 'applied')
+  const progress = routeProgress(row, data)
+  const failed = progress.tone === 'fail'
+  const complete = !stale && progress.tone === 'done'
   const testable = complete && !row.paused
   const status = stale ? 'بدون گزارش' : failed ? 'خطا' : !complete ? 'در انتظار' : row.paused ? 'خاموش' : 'اعمال شده'
   const toggle = row.paused ? 'enable' : 'disable'
@@ -129,19 +138,28 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
     const test = action === 'check' || action === 'speed'
     const show = message => setResult({ revision: row.revision, message })
     if (test) show({ text: action === 'speed' ? 'در حال اندازه‌گیری سرعت مسیر…' : 'در حال بررسی اتصال از نود ورودی…' })
-    const response = await apiPost(test ? 'directional-' + action : 'directional-action', { id: row.id, revision: row.revision, action })
-    if (!response.ok || !response.d.ok) {
-      const text = postError(response)
-      if (action === toggle) toast(text, 'err')
-      else show({ cls: 'err', text })
-      return
+    const request = requestLabels[action]
+    if (request) {
+      openCard('dir-' + row.id)
+      setSubmitting(request)
     }
-    if (test) {
-      const verdict = action === 'speed'
-        ? speedViewedFromPeer(response.d)
-        : pingResult(response.d)
-      show({ ...verdict, time: Date.now() })
-    } else await onRefresh()
+    try {
+      const response = await apiPost(test ? 'directional-' + action : 'directional-action', { id: row.id, revision: row.revision, action })
+      if (!response.ok || !response.d.ok) {
+        const text = postError(response)
+        if (action === toggle) toast(text, 'err')
+        else show({ cls: 'err', text })
+        return
+      }
+      if (test) {
+        const verdict = action === 'speed'
+          ? speedViewedFromPeer(response.d)
+          : pingResult(response.d)
+        show({ ...verdict, time: Date.now() })
+      } else await onRefresh()
+    } finally {
+      if (request) setSubmitting('')
+    }
   }
   const act = (key, title, icon, cls, disabled = false) => <ActBtn title={title} icon={icon} cls={cls}
     busy={busy === key} locked={!!busy || disabled} onClick={() => withBusy(key, () => run(key))} />
@@ -155,7 +173,7 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
     role="switch" aria-checked={!row.paused} aria-busy={busy === toggle} aria-label={toggleLabel} title={toggleLabel}
     disabled={!!busy} onClick={() => withBusy(toggle, () => run(toggle))} />
 
-  return <AccordionCard id={'dir-' + row.id} className={'acc direction-record' + (row.paused ? ' off' : '')} headerControl={control} head={head}>
+  return <AccordionCard id={'dir-' + row.id} className={'acc direction-record' + (row.paused ? ' off' : '') + (submitting || (!stale && progress.tone === 'run') ? ' acting' : '')} headerControl={control} head={head}>
     <div className="route-legs">
       {lanes.map(lane => <RouteLane key={lane.icon} lane={lane} data={data} stateFor={stateFor} details={details} />)}
     </div>
@@ -169,16 +187,16 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
     </dl>
     <TunnelTraffic flat value={trafficViewedFromPeer(row.traffic)} live={!stale && row.traffic?.rx_bps != null}
       label="ترافیک مسیر" unavailable="نرخ لحظه‌ای در دسترس نیست" />
+    <RouteProgress progress={progress} revision={row.revision} stale={stale} details={details} submitting={submitting} />
     <div className="nact iconly">
       {act('check', 'تست اتصال (پینگ)', 'probe', 'ok', !testable)}
       {act('speed', 'تست سرعت مسیر', 'gauge', 'info', !testable)}
-      <ActBtn title="جزئیات مسیر و مراحل اعمال" icon="list" cls="info" expanded={details} onClick={() => setDetails(v => !v)} />
+      <ActBtn title="جزئیات مسیر" icon="list" cls="info" expanded={details} onClick={() => setDetails(v => !v)} />
       {act('reset', 'صفر کردن مصرف', 'reset', 'reset', !row.traffic)}
       <ActBtn title="ویرایش" icon="pen" cls="warn" locked={!!busy} onClick={onEdit} />
       {act('rebuild', 'بازسازی مسیر', 'rebuild', '', row.paused || !!row.error)}
       {act('delete', 'حذف', 'trash', 'danger')}
     </div>
     <CardResult message={message} />
-    {!stale && (details || !complete) && <RouteProgress row={row} data={data} />}
   </AccordionCard>
 }

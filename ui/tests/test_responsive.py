@@ -269,6 +269,7 @@ class ResponsivePanel(unittest.TestCase):
                    traffic=dict(rx_bps=1200, tx_bps=3000, rx_total=1024, tx_total=400))
         actions = []
         self.page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=[row], paths=[path], nodes=nodes)))
+        rebuild_requests = []
         def act(req):
             d = req.request.post_data_json
             self.assertEqual((d["revision"], d["id"]), (row["revision"], row["id"]))
@@ -283,6 +284,8 @@ class ResponsivePanel(unittest.TestCase):
                 row.update(paused=False)
             elif d["action"] == "rebuild":
                 row["steps"][0]["state"] = "pending"
+                rebuild_requests.append(req)
+                return
             req.fulfill(json={"ok": True})
         self.page.route("**/api/directional-action", act)
         self.page.locator(".tabbar button").nth(2).click()
@@ -328,9 +331,62 @@ class ResponsivePanel(unittest.TestCase):
         card.get_by_role("switch", name="روشن کردن مسیر").press("Space")
         expect(card.get_by_role("button", name="تست سرعت مسیر")).to_be_enabled()
         confirm("بازسازی مسیر")
-        expect(card.get_by_text("در انتظار گزارش نود")).to_be_visible()
+        progress = card.locator(".arow")
+        bar = progress.get_by_role("progressbar")
+        expect(bar).to_have_accessible_name("ارسال درخواست بازسازی مسیر")
+        self.assertIsNone(bar.get_attribute("aria-valuenow"))
+        rebuild_requests.pop().fulfill(json={"ok": True})
+        expect(bar).to_have_accessible_name("اعمال روی نود ورودی ایران · در انتظار گزارش نود")
+        expect(bar).to_have_attribute("aria-valuenow", "50")
+        expect(progress.locator(".aend")).to_have_text("1 از 2 نود")
+        expect(card.locator(".iwrap")).to_have_count(0)
         expect(card.get_by_role("button", name="تست اتصال (پینگ)")).to_be_disabled()
         self.assertEqual(actions, ["reset", "disable", "enable", "rebuild"])
+
+        def poll():
+            with self.page.expect_response(lambda r: r.url.endswith("/api/directional")):
+                self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
+        for width in (320, 390, 1280):
+            self.resize(width, 844)
+            self.assertTrue(progress.evaluate("""e => {
+                const r = e.getBoundingClientRect()
+                const card = e.closest('.direction-record')
+                return e.scrollWidth <= e.clientWidth + 1 &&
+                    r.top >= card.querySelector('.ltraf').getBoundingClientRect().bottom - 1 &&
+                    r.bottom <= card.querySelector('.nact').getBoundingClientRect().top + 1
+            }"""))
+            if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
+                progress.evaluate("e => e.scrollIntoView({block:'center', behavior:'instant'})")
+                progress.screenshot(path=str(Path(folder) / f"route-progress-{width}.png"))
+
+        row["steps"][0].update(state="failed", detail="رابط تونل عضو در دسترس نیست")
+        row["steps"][1]["state"] = "offline"
+        poll()
+        expect(progress.locator(".ast")).to_have_text("ناموفق")
+        expect(progress.locator(".astep")).to_contain_text("ورودی ایران · رابط تونل عضو در دسترس نیست")
+        expect(progress.locator(".astep")).to_contain_text("خروجی خارج · نود در دسترس نیست")
+        for step in row["steps"]:
+            step.update(state="applied", detail="")
+        poll()
+        expect(bar).to_have_attribute("aria-valuenow", "100")
+        expect(progress.locator(".ast")).to_have_text("انجام شد")
+        progress.get_by_role("button", name="بستن").click()
+        expect(progress).to_have_count(0)
+        expect(card.get_by_role("button", name="تست اتصال (پینگ)")).to_be_enabled()
+
+        row.update(paused=True, revision="stopping")
+        row["steps"][1]["state"] = "sending"
+        poll()
+        expect(bar).to_have_accessible_name("توقف روی نود خروجی خارج · در حال ارسال تنظیمات")
+        row["steps"][1]["state"] = "applied"
+        poll()
+        expect(bar).to_have_accessible_name("روی نودها متوقف شد")
+        row.update(error="تونل عضو حذف شده است", steps=[])
+        poll()
+        expect(progress.locator(".ast")).to_have_text("ناموفق")
+        expect(bar).to_have_accessible_name("تونل عضو حذف شده است")
+        expect(bar).not_to_have_class("abar spin")
 
     def test_directional_cards_identify_source_destination_and_foreign_connector(self):
         nodes = [dict(id=k, name=v) for k, v in (("entry", "DE01"), ("exit", "SHATEL"), ("relay", "RESP-01"))]
@@ -406,8 +462,8 @@ class ResponsivePanel(unittest.TestCase):
             self.assertEqual(len(set(route.locator(".nact button").evaluate_all("bs => bs.map(b => b.offsetTop)"))), 1)
             self.assertTrue(route.evaluate("e => e.scrollWidth <= e.clientWidth+1"))
             expect(route.locator(".iwrap")).to_have_count(0)
-            detail = route.get_by_role("button", name="جزئیات مسیر و مراحل اعمال")
-            self.click_route_action(route, "جزئیات مسیر و مراحل اعمال")
+            detail = route.get_by_role("button", name="جزئیات مسیر")
+            self.click_route_action(route, "جزئیات مسیر")
             expect(detail).to_have_attribute("aria-expanded","true")
             expect(upload.get_by_role("listitem").first.locator(".route-leg-meta")).to_contain_text("192.168.1.0/24")
             info = route.locator(".route-meta")
@@ -418,7 +474,7 @@ class ResponsivePanel(unittest.TestCase):
             self.assertEqual(positions[2], positions[3])
             self.assertGreater(positions[2][0], positions[0][0])
             expect(route.get_by_text("روی نودها اعمال شد")).to_be_visible()
-            self.click_route_action(route, "جزئیات مسیر و مراحل اعمال")
+            self.click_route_action(route, "جزئیات مسیر")
             if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
                 route.scroll_into_view_if_needed()
                 route.screenshot(path=str(Path(folder) / f"parity-route-{width}.png"))
@@ -460,7 +516,7 @@ class ResponsivePanel(unittest.TestCase):
             speed.evaluate("e => e.scrollIntoView({block:'center', behavior:'instant'})")
             speed.screenshot(path=str(Path(folder) / "speed.png"))
             self.resize(390, 1600)
-            self.click_route_action(route, "جزئیات مسیر و مراحل اعمال")
+            self.click_route_action(route, "جزئیات مسیر")
             route.evaluate("e => e.scrollIntoView({block:'center', behavior:'instant'})")
             route.screenshot(path=str(Path(folder) / "card.png"))
         sample["up_mbit"] = 0
@@ -480,6 +536,29 @@ class ResponsivePanel(unittest.TestCase):
         if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
             route.evaluate("e => window.scrollBy(0, e.getBoundingClientRect().top + (e.offsetHeight - innerHeight) / 2)")
             route.screenshot(path=str(Path(folder) / "parity-route-dark.png"))
+
+    def test_core_operation_keeps_its_timer_cancel_and_dismiss_controls(self):
+        self.resize(390, 844)
+        link = dict(id="member", name="core1", type="core", a_name="SHATEL", b_name="DE01",
+                    a_ip="192.0.2.1", b_ip="198.51.100.1", subnet="192.168.1.0/24", transport="udp", enabled=True)
+        act = dict(key="link:member", link="member", state="run", step="بازسازی تونل", started=10, sn=2, pct=50, can=True)
+        self.page.route("**/api/fleet?*", lambda r: r.fulfill(json=dict(links=[link], total=1)))
+        self.page.route("**/api/acts", lambda r: r.fulfill(json=dict(acts={act["key"]: act}, now=13)))
+        def cancel(req):
+            self.assertEqual(req.request.post_data_json, {"act": act["key"]})
+            act.update(state="cancel", ended=13, can=False)
+            req.fulfill(json={"ok": True})
+        self.page.route("**/api/act-cancel", cancel)
+        self.page.locator(".tabbar button").nth(2).click()
+        self.page.locator(".lseg button").nth(1).click()
+        self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        progress = self.page.locator(".lpane:not([inert]) .arow")
+        expect(progress.locator(".aclock")).to_have_text("00:03")
+        expect(progress.get_by_role("progressbar", name="بازسازی تونل")).to_have_attribute("aria-valuenow", "50")
+        progress.get_by_role("button", name="لغو").click()
+        expect(progress.locator(".ast")).to_have_text("لغو شد")
+        progress.get_by_role("button", name="بستن").click()
+        expect(progress).to_have_count(0)
 
     def test_tunnel_actions_share_one_row_and_the_panel_font(self):
         self.resize(390, 844)
