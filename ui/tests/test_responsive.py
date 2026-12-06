@@ -269,7 +269,7 @@ class ResponsivePanel(unittest.TestCase):
                    traffic=dict(rx_bps=1200, tx_bps=3000, rx_total=1024, tx_total=400))
         actions = []
         self.page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=[row], paths=[path], nodes=nodes)))
-        rebuild_requests = []
+        rebuild_requests, stop_requests = [], []
         def act(req):
             d = req.request.post_data_json
             self.assertEqual((d["revision"], d["id"]), (row["revision"], row["id"]))
@@ -280,6 +280,8 @@ class ResponsivePanel(unittest.TestCase):
             elif d["action"] == "disable":
                 row.update(paused=True)
                 row["traffic"].update(rx_bps=None, tx_bps=None)
+                stop_requests.append(req)
+                return
             elif d["action"] == "enable":
                 row.update(paused=False)
             elif d["action"] == "rebuild":
@@ -292,8 +294,6 @@ class ResponsivePanel(unittest.TestCase):
         self.page.locator(".lseg button").filter(has_text="جهت‌دار").click()
         card = self.page.locator(".direction-record")
         switch = card.get_by_role("switch", name="توقف مسیر")
-        switch.press("Enter")
-        self.page.get_by_role("alertdialog").get_by_role("button", name="انصراف").click()
         expect(switch).to_be_checked()
         expect(card.locator(".chead")).to_have_attribute("aria-expanded", "false")
         self.assertEqual(actions, [])
@@ -309,8 +309,8 @@ class ResponsivePanel(unittest.TestCase):
         meta = card.locator(".route-meta")
         expect(meta.locator("dt")).to_have_text(["آی‌پی داخلی ایران", "آی‌پی داخلی خارج"])
         expect(meta.locator("dd")).to_have_text(["10.241.8.1", "10.241.8.2"])
-        def confirm(name, role="button"):
-            card.get_by_role(role, name=name).click()
+        def confirm(name):
+            card.get_by_role("button", name=name).click()
             self.page.get_by_role("alertdialog").get_by_role("button", name=name).click()
         pending = []
         self.page.route("**/api/directional-check", lambda request: pending.append(request))
@@ -325,10 +325,17 @@ class ResponsivePanel(unittest.TestCase):
         confirm("صفر کردن مصرف")
         expect(card.get_by_role("alert")).to_have_count(0)
         expect(card.get_by_label("ترافیک مسیر")).to_contain_text("0 B")
-        confirm("توقف مسیر", "switch")
+        switch.click()
+        expect(self.page.get_by_role("alertdialog")).to_have_count(0)
+        expect(card.get_by_role("switch")).to_be_disabled()
+        self.assertEqual(actions, ["reset", "disable"])
+        stop_requests.pop().fulfill(json={"ok": True})
+        expect(card.get_by_role("switch", name="روشن کردن مسیر")).not_to_be_checked()
         expect(card.get_by_role("button", name="تست سرعت مسیر")).to_be_disabled()
         expect(card.get_by_label("ترافیک مسیر")).to_contain_text("نرخ لحظه‌ای در دسترس نیست")
         card.get_by_role("switch", name="روشن کردن مسیر").press("Space")
+        expect(self.page.get_by_role("alertdialog")).to_have_count(0)
+        expect(switch).to_be_checked()
         expect(card.get_by_role("button", name="تست سرعت مسیر")).to_be_enabled()
         confirm("بازسازی مسیر")
         progress = card.locator(".arow")
