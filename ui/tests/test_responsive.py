@@ -815,7 +815,7 @@ class ResponsivePanel(unittest.TestCase):
         self.page.clock.run_for(250)
         expect(pulse).not_to_have_attribute("cx", fixed)
 
-    def open_raw_editor(self, ips, names, **changes):
+    def open_core_editor(self, ips, names, **changes):
         nodes = [dict(id=k, name=names[k], info={"ips": {"eth0": v}}, online=True) for k, v in ips.items()]
         link = dict(id="raw1", name="core1", tunnel_id=1, type="core", transport="raw", subnet="192.168.1.0/24",
                     a_node="1", b_node="2", a_name=names["1"], b_name=names["2"], a_ip=ips["1"][0], b_ip=ips["2"][0],
@@ -840,7 +840,7 @@ class ResponsivePanel(unittest.TestCase):
     def test_raw_profiles_and_addresses_submit_one_edited_tunnel(self):
         self.resize(393, 851)
         ips = {"1": ["198.51.100.1", "198.51.100.11"], "2": ["192.0.2.2", "192.0.2.12"]}
-        editor, posted = self.open_raw_editor(ips, {"1": "DE01", "2": "SHATEL"}, a_raw_down_ip=ips["1"][1])
+        editor, posted = self.open_core_editor(ips, {"1": "DE01", "2": "SHATEL"}, a_raw_down_ip=ips["1"][1])
         up = editor.get_by_role("button", name="آپلود به DE01", exact=True)
         down = editor.get_by_role("button", name="دانلود از DE01", exact=True)
         expect(up).to_have_text(ips["1"][0])
@@ -865,10 +865,32 @@ class ResponsivePanel(unittest.TestCase):
         self.assertEqual([posted[0][k] for k in ("id", "raw_profile", "raw_profile_down", "a_ip", "a_raw_down_ip", "b_raw_down_ip")],
                          ["raw1", "ah", "esp", ips["1"][0], ips["1"][1], ips["2"][1]])
 
+    def test_http_split_switch_submits_one_tunnel_with_named_directions(self):
+        self.resize(390, 844)
+        endpoints = {"1": ["192.0.2.1"], "2": ["198.51.100.2"]}
+        editor, posted = self.open_core_editor(endpoints, {"1": "SHATEL", "2": "DE01"}, transport="ws",
+                                              cdn_carrier="http", ws_tls=True, ws_host="cdn.example.org",
+                                              edge_ip="203.0.113.1", ws_path="/carrier", port=25303)
+        toggle = editor.get_by_role("switch", name="آپلود مستقیم و دانلود از CDN")
+        expect(toggle).not_to_be_checked()
+        toggle.focus()
+        toggle.press("Space")
+        expect(toggle).to_be_checked()
+        expect(toggle).to_contain_text("از SHATEL به DE01 مستقیم")
+        expect(toggle).to_contain_text("از DE01 به SHATEL از طریق CDN")
+        self.assertTrue(toggle.evaluate("(el) => el.scrollWidth <= el.clientWidth"))
+        if os.environ.get("TNL_SPLIT_SHOT"):
+            toggle.scroll_into_view_if_needed()
+            self.page.screenshot(path=os.environ["TNL_SPLIT_SHOT"])
+        with self.page.expect_request("**/api/edit-link"):
+            editor.locator(".mfoot .primary").click()
+        body, = posted
+        self.assertEqual((body["id"], body["cdn_carrier"], body["http_direct_return"]), ("raw1", "http", True))
+
     def test_raw_address_menu_aligns_fixed_and_selectable_endpoints(self):
         self.resize(390, 844)
         ips = {"1": ["192.0.2.201"], "2": ["198.51.100.184", "198.51.100.185"]}
-        editor, posted = self.open_raw_editor(ips, {"1": "DE01", "2": "RESP-01"}, raw_profile="ipcomp",
+        editor, posted = self.open_core_editor(ips, {"1": "DE01", "2": "RESP-01"}, raw_profile="ipcomp",
                                               raw_profile_down="ipcomp", b_raw_down_ip=ips["2"][1])
         summary = editor.locator(".dirsum")
         up = summary.get_by_role("button", name="آپلود از RESP-01")
@@ -923,7 +945,7 @@ class ResponsivePanel(unittest.TestCase):
         self.resize(390, 844)
         ips = {"1": ["192.0.2.10"], "2": ["198.51.100.20"]}
         missing = "192.0.2.19"
-        editor, posted = self.open_raw_editor(ips, {"1": "DE01", "2": "RESP-01"}, a_raw_down_ip=missing)
+        editor, posted = self.open_core_editor(ips, {"1": "DE01", "2": "RESP-01"}, a_raw_down_ip=missing)
         down = editor.get_by_role("button", name="دانلود از DE01", exact=True)
         expect(down).to_have_text(missing)
         expect(down).to_have_attribute("aria-invalid", "true")

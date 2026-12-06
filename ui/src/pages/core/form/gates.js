@@ -76,6 +76,10 @@ export function cdnShapeOn(form) {
   return form.Tr === 'ws' && (form.Cdn === 'http' || form.Cdn === 'grpc')
 }
 
+export function directReturnAvailable(form) {
+  return form.Tr === 'ws' && form.Cdn === 'http' && !form.EdgeOn && !form.SelfEch
+}
+
 export function cdnShapeApplies(field, cdn, enums) {
   return cdn === 'http' || enums.http_shape_grpc.includes(field.k)
 }
@@ -85,7 +89,7 @@ export function coverOk(form) {
 }
 
 export function wssMandatory(form) {
-  return form.Tr === 'ws' && (form.pool.pool || form.Cdn === 'grpc' || form.SelfEch || form.EdgeOn)
+  return form.Tr === 'ws' && (form.pool.pool || form.Cdn === 'grpc' || form.SelfEch || form.EdgeOn || (directReturnAvailable(form) && form.DirectReturn))
 }
 
 export function cdnPathOff(form) {

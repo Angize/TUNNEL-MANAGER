@@ -2,6 +2,7 @@ import { RAW_PROTO_BARE } from '../carrier.js'
 import {
   coverOk,
   desyncOk,
+  directReturnAvailable,
   dsSumOk,
   fecDatagram,
   protoVisOn,
@@ -29,6 +30,7 @@ export default function normalise(form, cfg, aIps, bIps) {
   if (!coverOk({ ...form, ...patch })) set('Cover', false)
 
   const view = { ...form, ...patch }
+  if (!directReturnAvailable(view)) set('DirectReturn', false)
   if (!fecDatagram(view)) set('Fec', false)
   if (!wkCarrier({ ...view, Fec: at('Fec') })) {
     set('WorkersA', 1)

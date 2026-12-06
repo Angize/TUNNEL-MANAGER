@@ -4,7 +4,7 @@ from unittest.mock import patch
 from test_directional import HashStore, p
 
 
-class RawAddresses(unittest.TestCase):
+class CoreTunnelFixture(unittest.TestCase):
     def setUp(self):
         self.ips = {"de": ["198.51.100.1", "198.51.100.11"], "ir": ["192.0.2.2", "192.0.2.12"]}
         nodes = [dict(id=k, name=k, host=v[0]) for k, v in self.ips.items()]
@@ -26,12 +26,15 @@ class RawAddresses(unittest.TestCase):
             return {"ok": True, "ips": {"eth0": self.ips[node["id"]]}}
         if op == "list":
             return {"ok": True, "configs": []}
+        if op == "portcheck":
+            return {"ok": True, "busy": False}
         if op == "tunnel":
             self.sent[node["id"]] = dict(body)
         else:
             self.assertEqual(op, "delete")
         return {"ok": True}
 
+class RawAddresses(CoreTunnelFixture):
     def test_create_edit_rebuild_and_clear_on_the_same_tunnel(self):
         request = dict(type="core", a_node="de", b_node="ir", id=1, server_side="a", transport="raw",
                        raw_profile="ah", raw_profile_down="esp", a_ip=self.ips["de"][0],
