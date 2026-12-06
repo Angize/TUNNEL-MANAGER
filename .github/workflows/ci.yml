@@ -17,6 +17,9 @@ jobs:
       - name: py_compile (warnings are errors)
         run: python -W error::SyntaxWarning -m py_compile tnl-central.py
 
+      - name: Test panel operations
+        run: python -m unittest -q
+
   ui:
     runs-on: ubuntu-latest
     steps:

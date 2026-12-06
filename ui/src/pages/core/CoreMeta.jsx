@@ -188,6 +188,7 @@ export default function CoreMeta({ link }) {
       cell(T('tun_ip'), <TunnelIp subnet={link.subnet} host={SERVER_HOST} />),
     ],
     ...sidePorts(link, rungTransports, ported, facadePorts, defaults),
+    ...(link.http_direct_return ? [[cell('ارسال', <b>از طریق CDN</b>), cell('ارسال', <b>مستقیم</b>)]] : []),
     ...pairs(sharedCells(link, ported, defaults)),
   ]
 

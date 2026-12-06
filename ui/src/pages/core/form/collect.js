@@ -4,6 +4,7 @@ import {
   bandOn,
   cdnShapeApplies,
   desyncOk,
+  directReturnAvailable,
   dportsOn,
   dsTtlUsed,
   facadeOn,
@@ -50,6 +51,8 @@ function poolCollect(form, owners, body) {
 
 function shapeCollect(form, enums, body) {
   body.cdn_carrier = form.Cdn
+  body.http_direct_return = directReturnAvailable(form) && !!form.DirectReturn
+  if (body.http_direct_return && form.cipher === 'none') return 'برای مسیر مستقیم، رمزنگاری تونل را فعال کنید.'
   if (form.Cdn === 'ws') return ''
   const shapeError = cdnShapeErr(form, enums)
   if (shapeError) return shapeError
