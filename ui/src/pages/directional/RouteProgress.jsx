@@ -45,18 +45,18 @@ export function routeProgress(row, data) {
   return { tone, text: text || 'در انتظار گزارش نود', done, total }
 }
 
-export function RouteProgress({ progress, revision, stale, details, submitting }) {
+export function RouteProgress({ progress, stale, details, submitting }) {
   const { tone, text, total, done } = progress
-  const [observed, setObserved] = useState(null)
-  if (!stale && tone === 'run' && observed !== revision) setObserved(revision)
-  const show = !!submitting || (!stale && (tone !== 'done' || observed === revision || details))
+  const [showCompletion, setShowCompletion] = useState(null)
+  if (!stale && tone === 'run' && showCompletion !== true) setShowCompletion(true)
+  const show = !!submitting || (!stale && (tone !== 'done' || (showCompletion ?? details)))
   const percent = total && (done || tone !== 'run') ? Math.round(100 * done / total) : undefined
   return <Reveal show={show}>
     <ActionProgress tone={submitting ? 'run' : tone} text={submitting || text}
       percent={submitting ? undefined : percent}>
       {!submitting && total > 0 && <span>{done} از {total} نود</span>}
-      {!submitting && tone === 'done' && !details && <button type="button" className="abtn x"
-        title={T('a_dismiss')} aria-label={T('a_dismiss')} onClick={() => setObserved(null)}><Icon name="x" /></button>}
+      {!submitting && tone === 'done' && <button type="button" className="abtn x"
+        title={T('a_dismiss')} aria-label={T('a_dismiss')} onClick={() => setShowCompletion(false)}><Icon name="x" /></button>}
     </ActionProgress>
   </Reveal>
 }
