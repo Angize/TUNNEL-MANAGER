@@ -1622,7 +1622,7 @@ NODE_WIRE = {
     "portcheck": "pc", "speedtest": "sd", "edge-status": "es", "peer-status": "ps", "peer-select": "pl",
     "pool-select": "qs", "retest-now": "rt", "ech-update": "eu",
     "core-put": "cp", "core-apply": "ca", "set-update-key": "sk", "kernel-tune": "kt", "link-enable": "le",
-    "core-restart": "cr", "front": "fr", "directional": "dr",
+    "core-restart": "cr", "front": "fr", "directional": "dr", "directional-check": "dc",
 }
 
 
@@ -2186,7 +2186,7 @@ def _poll_node(n):
         old = _pc.get(n["id"]) or {}
         if old.get("seq", 0) > seq:
             return
-        _pc[n["id"]] = {"ping": ping, "list": lst, "seq": seq,
+        _pc[n["id"]] = {"ping": ping, "list": lst, "seq": seq, "sampled": t_ping,
                         "marks": _marks(old.get("marks") or {}, ping, lst, ping_at, list_at)}
     if ping.get("ok"):
         _pending_drain(n)
@@ -3611,7 +3611,7 @@ def api_summary(d):
             "proxies": len(load_proxies()),
             "links": len(links) - n_core, "core": n_core, "link_total": len(links),
             "portfw": sum(len(_pf_node_configs(n["id"])[0]) for n in nodes),
-            "health_score": score,
+            "directional": len(_M.directional), "health_score": score,
             "central": central_stats(),
             "heat": heat, "worst": worst, "tunnel_groups": tgroups,
             "crit": len(crit),
@@ -8564,14 +8564,18 @@ def api_link_speed(d):
     cli = _client_node(L)
     if not srv or not cli:
         raise _no_node()
+    return _speed_between(srv, cli, {"name": L["name"]}, {"name": L["name"]})
+
+
+def _speed_between(srv, cli, server, client):
     secs, streams = SPEED_SECS, SPEED_STREAMS
-    r = node_call(srv, "speedtest", "POST", {"name": L["name"], "mode": "serve", "secs": secs},
+    r = node_call(srv, "speedtest", "POST", dict(server, mode="serve", secs=secs),
                   timeout=NODE_OP_TIMEOUT)
     if not r.get("ok"):
         raise Bad("speedtest_failed", "نودِ «{0}» گیرندهٔ تست را بالا نیاورد: {1}",
                   "node '{0}' did not start the test receiver: {1}", srv["name"], r.get("error") or "?")
     q = node_call(cli, "speedtest", "POST",
-                  {"name": L["name"], "mode": "run", "peer_ip": r.get("ip"), "port": r.get("port"),
+                  {**client, "mode": "run", "peer_ip": r.get("ip"), "port": r.get("port"),
                    "secs": secs, "streams": streams}, timeout=secs * 2 + 60)
     if not q.get("ok"):
         raise Bad("speedtest_failed", "نودِ «{0}» تست را اجرا نکرد: {1}", "node '{0}' did not run the test: {1}",
@@ -10111,16 +10115,17 @@ def _direction_path(link):
     fields = {k: link[k] for k in ("id", "name", "a_node", "b_node", "a_ip", "b_ip")}
     fields.update(a_carrier=a_carrier, b_carrier=b_carrier, edge=edge, fixed=fixed)
     fields["pin"] = hashlib.sha256(_enc(fields).encode()).hexdigest()[:24]
+    fields["subnet"] = link["subnet"]
     return fields
 
 
-def _direction_plan(row, links):
+def _direction_plan(row, links, paths=None):
     ingress = row["ingress"]
     def leg(key, start):
         link = links.get(row.get(key))
         if not link or start not in (link["a_node"], link["b_node"]):
             raise Bad("direction_path", "مسیر انتخاب‌شده به این نود وصل نیست. تونل و دو سر آن را بررسی کنید.")
-        path = _direction_path(link)
+        path = paths[link["id"]] if paths is not None else _direction_path(link)
         if not path["fixed"]:
             raise Bad("direction_pool", "این تونل بین چند آی‌پی جابه‌جا می‌شود. برای تعیین آی‌پی هر جهت، یک تونل با آدرس ثابت انتخاب کنید.")
         if row["pins"].get(key) != path["pin"]:
@@ -10138,7 +10143,10 @@ def _direction_plan(row, links):
     exit_node, up_tx, up_rx = leg("up", ingress)
     relay, down_rx, down_tx = leg("down", ingress)
     def plan(role, rx, tx):
-        return {"role": role, "rx": rx, "tx": tx, "subnet": row["subnet"], "mtu": row["mtu"]}
+        result = {"role": role, "rx": rx, "tx": tx, "subnet": row["subnet"], "mtu": row["mtu"]}
+        if row.get("generation"):
+            result["generation"] = row["generation"]
+        return result
     ends = {ingress: plan("entry", down_rx, up_tx)}
     if exit_node == relay:
         if row.get("via"):
@@ -10176,11 +10184,11 @@ def _direction_free(occupied):
     return ipaddress.IPv4Network((candidate, 30))
 
 
-def _direction_view(row, links, drift):
+def _direction_view(row, links, paths, drift):
     if any(row.get(k) in drift for k in ("up", "down", "via")):
         return {}, "آی‌پی فعال یکی از تونل‌ها با آی‌پی ثبت‌شده فرق دارد. ابتدا تونل عضو را بررسی کنید."
     try:
-        ends = _direction_plan(row, links)
+        ends = _direction_plan(row, links, paths)
     except Bad as e:
         return {}, str(e)
     if any(not links[row[k]].get("enabled", True) for k in ("up", "down", "via") if row.get(k)):
@@ -10188,7 +10196,7 @@ def _direction_view(row, links, drift):
     return ends, ""
 
 
-_direction_cache = (None, None, None, frozenset(), {}, {})
+_direction_cache = (None, None, None, frozenset(), {}, {}, {})
 _direction_cache_lock = threading.Lock()
 
 
@@ -10199,49 +10207,144 @@ def _direction_index():
         with _drift_lock:
             drift = frozenset(_drift)
         nodes = _NODES.snap
-        old_links, old_routes, old_nodes, old_drift, by_node, views = _direction_cache
+        old_links, old_routes, old_nodes, old_drift, by_node, views, paths = _direction_cache
+        if links is not old_links or nodes is not old_nodes:
+            paths = {lid: _direction_path(link) for lid, link in links.items()}
         if links is not old_links or routes is not old_routes or nodes is not old_nodes or drift != old_drift:
             by_node, views = {}, {}
             for rid, row in routes.items():
-                ends, error = _direction_view(row, links, drift)
+                ends, error = _direction_view(row, links, paths, drift)
                 views[rid] = (ends, error)
+                if row.get("paused"):
+                    continue
                 for nid, plan in ends.items():
                     by_node.setdefault(nid, {})[rid] = plan
-            _direction_cache = (links, routes, nodes, drift, by_node, views)
-        return links, routes, by_node, views
+            _direction_cache = (links, routes, nodes, drift, by_node, views, paths)
+        return paths, routes, by_node, views
 
 
 def _sync_directional(node, snapshot):
     desired = _direction_index()[2].get(node["id"], {})
     previous = snapshot.get("directional") or {}
-    if desired != previous:
-        node_call(node, "directional", "POST", {"routes": desired, "previous": previous}, timeout=NODE_OP_TIMEOUT)
+    if desired == previous:
+        return
+    nid = node["id"]
+    with _pc_lock:
+        cached = _pc.get(nid)
+        if not cached or cached["list"] is not snapshot:
+            return
+        cached["direction_sync"] = (desired, "sending")
+    result = node_call(node, "directional", "POST", {"routes": desired, "previous": previous}, timeout=NODE_OP_TIMEOUT)
+    with _pc_lock:
+        if _pc.get(nid) is not cached:
+            return
+        if result.get("ok"):
+            cached["list"] = dict(snapshot, directional=desired, direction_errors=result.get("errors") or {})
+            cached.pop("direction_sync", None)
+        else:
+            cached["direction_sync"] = (desired, "delivery_error")
+
+
+_DIRECTION_ERRORS = {
+    "member_missing": "رابط یا آی‌پی داخلی تونل عضو در دسترس نیست",
+    "member_changed": "آی‌پی فعال تونل عضو با انتخاب ثبت‌شده فرق دارد",
+    "member_mtu": "اندازهٔ بسته برای تونل عضو بزرگ است",
+    "device_busy": "نام رابط این مسیر روی نود اشغال است",
+    "subnet_busy": "شبکهٔ داخلی با آدرس یا مسیر موجود روی نود هم‌پوشانی دارد"
+}
+
+
+def _direction_step(rid, nid, plan, paused):
+    cached = _cache_get(nid) or {}
+    snapshot = cached.get("list") or {}
+    recorded = (snapshot.get("directional") or {}).get(rid)
+    target = None if paused else plan
+    detail = ""
+    if (snapshot.get("offline") or (cached.get("ping") or {}).get("offline")
+            or cached and time.time() - cached["sampled"] > TF_MAX_GAP):
+        state = "offline"
+    elif snapshot.get("error"):
+        state = "report_error"
+    elif snapshot.get("configs") is not None and recorded == target:
+        reason = (snapshot.get("direction_errors") or {}).get(rid)
+        state = "failed" if reason else "applied"
+        if reason:
+            detail = _DIRECTION_ERRORS.get(reason, "کرنل نود نتوانست مسیر را اعمال کند")
+    else:
+        sync, status = cached.get("direction_sync", ({}, "pending"))
+        state = status if sync.get(rid) == target else "pending"
+    return {"node": nid, "role": plan["role"], "state": state, "detail": detail}
+
+
+def _direction_traffic_nodes(row):
+    return {row["ingress"], *row.get("past_ingress", ())}
+
+
+def _direction_traffic(rid, row, active):
+    dev = "dt" + rid
+    totals = None
+    for nid in _direction_traffic_nodes(row):
+        sample = _tf_read(nid, (dev,)).get(dev)
+        if not sample:
+            continue
+        if totals is None:
+            totals = {"rx_bps": None, "tx_bps": None, "rx_total": 0, "tx_total": 0}
+        totals["rx_total"] += sample["crx"]
+        totals["tx_total"] += sample["ctx"]
+        if active and nid == row["ingress"] and dev in ((_cached_ping(nid).get("stats") or {}).get("net") or {}):
+            totals.update(rx_bps=sample["rx_bps"], tx_bps=sample["tx_bps"])
+    return totals
 
 
 def api_directional(d):
     _store_ready()
-    links, routes, _, views = _direction_index()
-    paths = [_direction_path(link) for link in links.values()]
+    paths, routes, _, views = _direction_index()
     rows = []
     for rid, row in routes.items():
         ends, error = views[rid]
-        pending = []
-        failures = []
-        for nid, expected in ends.items():
-            snapshot = _cached_list(nid)
-            if (snapshot.get("directional") or {}).get(rid) != expected:
-                pending.append(nid)
-            elif reason := (snapshot.get("direction_errors") or {}).get(rid):
-                failures.append({"node": nid, "reason": {
-                    "member_missing": "رابط یا آی‌پی داخلی تونل عضو در دسترس نیست",
-                    "member_changed": "آی‌پی فعال تونل عضو با انتخاب ثبت‌شده فرق دارد",
-                    "member_mtu": "اندازهٔ بسته برای تونل عضو بزرگ است",
-                    "device_busy": "نام رابط این مسیر روی نود اشغال است",
-                    "subnet_busy": "شبکهٔ داخلی با آدرس یا مسیر موجود روی نود هم‌پوشانی دارد"
-                }.get(reason, "کرنل نود نتوانست مسیر را اعمال کند")})
-        rows.append(dict(row, id=rid, error=error, pending=pending, failures=failures))
-    return {"ok": True, "routes": rows, "paths": paths,
+        steps = [_direction_step(rid, nid, plan, row.get("paused")) for nid, plan in ends.items()]
+        active = not row.get("paused") and steps and steps[0]["state"] == "applied"
+        rows.append(dict(row, id=rid, error=error, steps=steps,
+                         traffic=_direction_traffic(rid, row, active)))
+    return {"ok": True, "routes": rows, "paths": list(paths.values()),
             "nodes": [{"id": n["id"], "name": n["name"]} for n in load_nodes()]}
+
+
+def _direction_test(d, speed):
+    _store_ready()
+    rid = str(d.get("id") or "")
+    _, routes, _, views = _direction_index()
+    row = routes.get(rid)
+    if not row or row["revision"] != d.get("revision"):
+        raise Bad("direction_stale", "مسیر تغییر کرده یا حذف شده است. فهرست را تازه کنید.")
+    ends, error = views[rid]
+    if error:
+        raise Bad("direction_invalid", error)
+    if row.get("paused"):
+        raise Bad("direction_paused", "ابتدا مسیر را روشن کنید.")
+    if any(_direction_step(rid, nid, plan, False)["state"] != "applied" for nid, plan in ends.items()):
+        raise Bad("direction_not_ready", "برای تست، همهٔ نودهای مسیر باید تنظیمات را تأیید کنند.")
+    node = get_node(row["ingress"])
+    if not node:
+        raise _no_node()
+    if speed:
+        exit_id = next(nid for nid, plan in ends.items() if plan["role"] == "exit")
+        server = get_node(exit_id)
+        if not server:
+            raise _no_node()
+        args = {"id": rid, "name": "dt" + rid}
+        result = _speed_between(server, node, dict(args, plan=ends[exit_id]), dict(args, plan=ends[node["id"]]))
+    else:
+        result = node_call(node, "directional-check", "POST", {"id": rid, "plan": ends[node["id"]]}, timeout=8)
+        if not result.get("ok"):
+            if result.get("offline"):
+                raise Bad("direction_offline", "نود ورودی در دسترس نیست.")
+            if result.get("error") == "direction_not_ready":
+                raise Bad("direction_not_ready", "تنظیمات فعلی مسیر هنوز روی نود ورودی اعمال نشده است.")
+            raise Bad("direction_probe_failed", "نود ورودی نتوانست تست اتصال این مسیر را اجرا کند.")
+    if (_M.directional.get(rid) or {}).get("revision") != row["revision"]:
+        raise Bad("direction_stale", "مسیر هنگام تست تغییر کرد. تست را دوباره اجرا کنید.")
+    return result
 
 
 def api_directional_set(d):
@@ -10265,7 +10368,12 @@ def api_directional_set(d):
             if not isinstance(supplied, dict):
                 raise Bad("direction_pin", "انتخاب مسیرهای آپلود و دانلود را بررسی کنید.")
             row["pins"] = {k: str(supplied.get(k, "")) for k in ("up", "down", "via") if row[k]}
-            row.update(subnet=str(net), mtu=mtu)
+            row.update(subnet=str(net), mtu=mtu, generation=(old or {}).get("generation", ""),
+                       paused=bool((old or {}).get("paused")))
+            if old:
+                past = _direction_traffic_nodes(old) - {row["ingress"]}
+                if past:
+                    row["past_ingress"] = sorted(past)
             _direction_plan(row, links)
             if any(other.version == 4 and net.overlaps(other) for other in occupied):
                 raise Bad("direction_overlap", "این شبکهٔ داخلی با یکی از تونل‌ها یا مسیرهای ثبت‌شده هم‌پوشانی دارد.")
@@ -10278,6 +10386,35 @@ def api_directional_set(d):
             row["revision"] = secrets.token_hex(8)
         with store_tx() as t:
             t.directional(rid, row)
+        if row is None and old:
+            for nid in _direction_traffic_nodes(old):
+                _tf_forget(nid, ("dt" + rid,))
+    return {"ok": True}
+
+
+def api_directional_action(d):
+    _store_ready()
+    rid, action = str(d.get("id") or ""), d.get("action")
+    with _reg_lock:
+        row = _M.directional.get(rid)
+        if not row or row["revision"] != d.get("revision"):
+            raise Bad("direction_stale", "مسیر تغییر کرده یا حذف شده است. فهرست را تازه کنید.")
+        if action == "reset":
+            for nid in _direction_traffic_nodes(row):
+                _tf_reset(nid, ("dt" + rid,))
+            return {"ok": True}
+        if action not in ("enable", "disable", "rebuild"):
+            raise Bad("direction_action", "عملیات مسیر معتبر نیست.")
+        if action == "rebuild" and row.get("paused"):
+            raise Bad("direction_paused", "ابتدا مسیر را روشن کنید.")
+        if action != "disable":
+            _, error = _direction_index()[3][rid]
+            if error:
+                raise Bad("direction_invalid", error)
+        revision = secrets.token_hex(8)
+        updated = dict(row, paused=action == "disable", revision=revision, generation=revision)
+        with store_tx() as t:
+            t.directional(rid, updated)
     return {"ok": True}
 
 
@@ -13388,7 +13525,8 @@ def api_ui_config(d):
 
 
 API = {
-    "directional": api_directional, "directional-set": api_directional_set,
+    "directional": api_directional, "directional-set": api_directional_set, "directional-check": lambda d: _direction_test(d, False),
+    "directional-speed": lambda d: _direction_test(d, True), "directional-action": api_directional_action,
     "transfer-prepare": api_transfer_prepare, "transfer-run": api_transfer_run,
     "nodes": api_nodes, "node-names": api_node_names, "summary": api_summary, "next-port": api_next_port,
     "settings": api_settings, "settings-set": api_settings_set, "readiness": api_readiness,
@@ -13427,7 +13565,7 @@ API = {
     "cdn-check": api_cdn_check, "cdn-notes": api_cdn_notes, "cdn-ports": api_cdn_ports, "cdn-make": api_cdn_make, "cdn-drop": api_cdn_drop, "cdn-sync": api_cdn_sync,
     "cdn-edge": api_cdn_edge,
 }
-MUTATIONS = {"directional-set", "transfer-prepare", "transfer-run", "proxy-add", "proxy-edit", "proxy-del", "proxy-test", "push-cancel", "push-pause", "node-add", "node-install", "node-install-batch", "install-batch-stop", "install-batch-retry", "install-forget-key", "node-edit", "node-del", "node-toggle", "node-kernel-tune", "node-adopt-ip", "create-tunnel", "edit-link", "rebuild-link", "restart-link",
+MUTATIONS = {"directional-action", "directional-speed", "directional-check", "directional-set", "transfer-prepare", "transfer-run", "proxy-add", "proxy-edit", "proxy-del", "proxy-test", "push-cancel", "push-pause", "node-add", "node-install", "node-install-batch", "install-batch-stop", "install-batch-retry", "install-forget-key", "node-edit", "node-del", "node-toggle", "node-kernel-tune", "node-adopt-ip", "create-tunnel", "edit-link", "rebuild-link", "restart-link",
              "link-speed", "check-link", "node-test", "node-ips", "link-rebuild-info",
              "delete-link", "link-toggle", "stray-del", "edge-status", "pool-retest-now", "pool-select",
              "peer-status", "peer-retest-now", "peer-select",

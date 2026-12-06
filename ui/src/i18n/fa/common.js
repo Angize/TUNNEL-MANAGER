@@ -7,6 +7,8 @@ export default {
   nav_proxies: 'پروکسی‌ها',
   nav_links: 'تونل‌ها',
   nav_tunnels: 'سیستمی',
+  nav_directional: 'جهت‌دار',
+  directional_sub: 'مسیرهای جهت‌دار با تونل‌های جداگانه برای آپلود و دانلود',
   nav_portfw: 'پورت‌فوروارد',
   nav_core: 'هسته',
   nav_logs: 'لاگ',

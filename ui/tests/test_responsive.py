@@ -86,11 +86,13 @@ class ResponsivePanel(unittest.TestCase):
         def save(route):
             row = route.request.post_data_json
             submitted.append(row)
-            rows[:] = [] if row.get("delete") else [dict(row, revision="rev", pending=[], failures=[], error="")]
+            rows[:] = [] if row.get("delete") else [dict(row, revision="rev", steps=[dict(node=n, role=role, state="applied", detail="")
+                            for n, role in (("i", "entry"), ("a", "exit"))], error="",
+                            traffic=dict(rx_bps=1200000, tx_bps=24000, rx_total=1073741824, tx_total=12000))]
             route.fulfill(json={"ok": True})
         self.page.route("**/api/directional-set", save)
         self.page.locator(".tabbar button").nth(2).click()
-        self.page.get_by_role("button", name="مسیر جهت‌دار", exact=True).filter(visible=True).click()
+        self.page.locator(".lseg button").filter(has_text="جهت‌دار").click()
         self.page.get_by_role("button", name="مسیر جدید").click()
         def pick(scope, label, name):
             scope.get_by_label(label, exact=True).click()
@@ -106,6 +108,30 @@ class ResponsivePanel(unittest.TestCase):
             self.page.screenshot(path=str(Path(folder) / "direction-mobile.png"))
         self.page.get_by_role("button", name="ثبت مسیر").click()
         expect(self.page.get_by_text("روی نودها اعمال شد")).to_be_visible()
+        card = self.page.locator(".direction-record")
+        self.page.route("**/api/directional-check", lambda r: r.fulfill(json=dict(ok=True, sent=5, received=4, rtt_ms=72)))
+        self.page.route("**/api/directional-speed", lambda r: r.fulfill(json=dict(ok=True, up_mbit=21, down_mbit=42)))
+        card.get_by_role("button", name="تست اتصال (پینگ)").click()
+        expect(card.get_by_role("status").filter(has_text="افت 20٪")).to_be_visible()
+        card.get_by_role("button", name="تست سرعت مسیر").click()
+        expect(card.get_by_text("مگابیت بر ثانیه", exact=False)).to_be_visible()
+        expect(card.get_by_label("ترافیک مسیر")).to_contain_text("1.2 Mbps")
+        expect(card.get_by_label("ترافیک مسیر")).to_contain_text("1.00 GB")
+        for width in (320, 390, 1280):
+            self.resize(width, 844)
+            expect(card.get_by_role("button", name="تست سرعت مسیر")).to_be_visible()
+            self.assertTrue(self.page.locator(".lseg").last.evaluate("""e => [...e.querySelectorAll('button')].every(b =>
+                b.scrollWidth <= b.clientWidth + 1)"""))
+            self.assertTrue(card.evaluate("e => e.scrollWidth <= e.clientWidth + 1"))
+            if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
+                self.page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                self.page.locator(".lseg button").filter(has_text="جهت‌دار").click()
+                self.page.wait_for_function("""() => {
+                    const e = document.querySelector('.direction-record')
+                    const r = e?.getBoundingClientRect()
+                    return r && r.left >= 0 && r.right <= innerWidth + 1
+                }""")
+                self.page.screenshot(path=str(Path(folder) / f"route-card-{width}.png"))
         self.assertEqual([submitted[0][k] for k in ("ingress", "up", "down", "via")], ["i", "core1", "core3", "core4"])
         self.assertEqual(submitted[0]["pins"], {"up": "core1", "down": "core3", "via": "core4"})
         self.page.get_by_role("button", name="ویرایش", exact=True).filter(visible=True).click()
@@ -125,6 +151,53 @@ class ResponsivePanel(unittest.TestCase):
         expect(self.page.locator(".direction-record")).to_have_count(0)
         self.assertEqual(submitted[2], dict(id=submitted[0]["id"], revision="rev", delete=True))
 
+    def test_directional_card_controls_follow_node_acknowledgements(self):
+        self.resize(390, 844)
+        nodes = [dict(id="i", name="ایران"), dict(id="d", name="خارج")]
+        path = dict(id="core1", name="core1", a_node="i", b_node="d", a_ip="192.0.2.1",
+                    b_ip="192.0.2.2", a_carrier="AH", b_carrier="ESP", subnet="10.99.0.0/30", fixed=True)
+        row = dict(id="123456789abc", revision="r0", subnet="10.241.8.0/30", mtu=1180, up="core1", down="core1",
+                   ingress="i", error="", steps=[dict(node=n, role=r, state="applied", detail="")
+                                                 for n, r in (("i", "entry"), ("d", "exit"))],
+                   traffic=dict(rx_bps=1200, tx_bps=3000, rx_total=1024, tx_total=400))
+        actions = []
+        self.page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=[row], paths=[path], nodes=nodes)))
+        def act(req):
+            d = req.request.post_data_json
+            self.assertEqual((d["revision"], d["id"]), (row["revision"], row["id"]))
+            actions.append(d["action"])
+            row["revision"] = "r" + str(len(actions))
+            if d["action"] == "reset":
+                row["traffic"].update(rx_total=0, tx_total=0)
+            elif d["action"] == "disable":
+                row.update(paused=True)
+                row["traffic"].update(rx_bps=None, tx_bps=None)
+            elif d["action"] == "enable":
+                row.update(paused=False)
+            elif d["action"] == "rebuild":
+                row["steps"][0]["state"] = "pending"
+            req.fulfill(json={"ok": True})
+        self.page.route("**/api/directional-action", act)
+        self.page.locator(".tabbar button").nth(2).click()
+        self.page.locator(".lseg button").filter(has_text="جهت‌دار").click()
+        card = self.page.locator(".direction-record")
+        card.locator(".chead").press("Enter")
+        expect(card.get_by_role("button", name="تست اتصال (پینگ)")).to_be_enabled()
+        def confirm(name):
+            card.get_by_role("button", name=name).click()
+            self.page.get_by_role("alertdialog").get_by_role("button", name=name).click()
+        confirm("صفر کردن مصرف")
+        expect(card.get_by_label("ترافیک مسیر")).to_contain_text("0 B")
+        confirm("توقف مسیر")
+        expect(card.get_by_role("button", name="تست سرعت مسیر")).to_be_disabled()
+        expect(card.get_by_label("ترافیک مسیر")).to_contain_text("نرخ لحظه‌ای در دسترس نیست")
+        card.get_by_role("button", name="روشن کردن مسیر").click()
+        expect(card.get_by_role("button", name="تست سرعت مسیر")).to_be_enabled()
+        confirm("بازسازی مسیر")
+        expect(card.get_by_text("در انتظار گزارش نود")).to_be_visible()
+        expect(card.get_by_role("button", name="تست اتصال (پینگ)")).to_be_disabled()
+        self.assertEqual(actions, ["reset", "disable", "enable", "rebuild"])
+
     def test_tunnel_actions_share_one_row_and_the_panel_font(self):
         self.resize(390, 844)
         self.page.locator(".tabbar button").nth(2).click()
@@ -135,7 +208,7 @@ class ResponsivePanel(unittest.TestCase):
             self.page.locator(".lseg button").nth(tab).click()
             self.page.mouse.move(0, 0)
             buttons = self.page.locator(".lpane:not([inert]) .tunnel-actions > button")
-            expect(buttons).to_have_count(3)
+            expect(buttons).to_have_count(2)
             for width in (320, 360, 390, 768, 1280):
                 with self.subTest(tab=tab, width=width):
                     self.resize(width, 844)
@@ -181,7 +254,7 @@ class ResponsivePanel(unittest.TestCase):
         self.page.route("**/api/create-tunnel", create)
         self.page.route("**/api/acts", lambda r: r.fulfill(json={"acts": acts, "now": 1}))
         self.page.locator(".tabbar button").nth(2).click()
-        self.page.get_by_role("button", name="مسیر جهت‌دار", exact=True).filter(visible=True).click()
+        self.page.locator(".lseg button").filter(has_text="جهت‌دار").click()
         self.page.get_by_role("button", name="مسیر جدید").click()
         modal = self.page.get_by_role("dialog").first
         def choose(scope, field, name):
@@ -647,10 +720,16 @@ class ResponsivePanel(unittest.TestCase):
             route.fulfill(json={"links": links, "total": len(links)})
 
         self.page.route("**/api/fleet?*", fleet)
-        for section in ("nodes", "tunnels", "core"):
+        routes = [dict(id=str(i), revision="r0", subnet=f"10.240.{i}.0/30", mtu=1180, up="up", down="up",
+                       ingress="ir", error="", steps=[dict(node=n, role=r, state="applied", detail="")
+                                for n, r in (("ir", "entry"), ("de", "exit"))]) for i in range(8)]
+        path = dict(id="up", name="core1", a_node="ir", b_node="de", a_ip="192.0.2.1",
+                    b_ip="192.0.2.2", a_carrier="AH", b_carrier="ESP", fixed=True)
+        self.page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=routes, paths=[path], nodes=[])))
+        for section in ("nodes", "tunnels", "core", "directional"):
             self.page.locator(".nav .navi").nth(1 if section == "nodes" else 2).click()
             if section != "nodes":
-                self.page.locator(".lseg button").nth(0 if section == "tunnels" else 1).click()
+                self.page.locator(".lseg button").nth({"tunnels": 0, "core": 1, "directional": 3}[section]).click()
             cards = self.page.locator(".lpane:not([inert]) .flist > [data-rid]")
             expect(cards).to_have_count(6 if section == "nodes" else 8)
             for width, columns in [(1280, 2), (1920, 4)]:

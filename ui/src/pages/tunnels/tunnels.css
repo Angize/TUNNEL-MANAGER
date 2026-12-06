@@ -355,7 +355,7 @@
 
 .tbtnrow.tunnel-actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   max-width: 31rem;
   gap: clamp(4px, 1vw, 8px);
 }
@@ -372,7 +372,6 @@
 }
 
 .direction-lane,
-.direction-record,
 .direction-bridge {
   min-inline-size: 0;
   margin: 14px 0 0;
@@ -395,8 +394,7 @@
   color: var(--gold-tx);
 }
 
-.direction-lane legend span,
-.direction-heading {
+.direction-lane legend span {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -404,56 +402,6 @@
 
 .direction-modal .ic {
   flex-shrink: 0;
-}
-
-.direction-lane legend .ic,
-.direction-heading .ic {
-  width: 16px;
-  height: 16px;
-}
-
-.direction-heading {
-  color: var(--tx);
-  font-size: 14px;
-  flex-wrap: wrap;
-  overflow-wrap: anywhere;
-}
-
-.direction-heading > .mono {
-  margin-inline-start: auto;
-  font-size: 12px;
-  color: var(--sub);
-}
-
-.direction-details {
-  margin: 10px 0;
-  border-block: 1px solid var(--bord);
-  padding-block: 6px;
-}
-
-.direction-details > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  font-size: 13px;
-  line-height: 1.8;
-  overflow-wrap: anywhere;
-}
-
-.direction-details dt,
-.direction-empty {
-  color: var(--sub);
-}
-
-.direction-empty {
-  font-size: 13px;
-  line-height: 1.8;
-}
-
-.direction-record:first-child {
-  margin-top: 0;
 }
 
 .tbtnrow.direction-buttons {
@@ -466,11 +414,4 @@
   padding: 7px 4px;
   min-height: 44px;
   line-height: 1.5;
-}
-
-@media (max-width: 380px) {
-  .tbtnrow.tunnel-actions > button {
-    flex-direction: column;
-    gap: 2px;
-  }
 }
