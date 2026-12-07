@@ -417,6 +417,33 @@ class ResponsivePanel(unittest.TestCase):
         expect(bar).to_have_accessible_name("تونل عضو حذف شده است")
         expect(bar).not_to_have_class("abar spin")
 
+    def assert_download_total_on_right(self, bar):
+        download = bar.locator(".tot .din")
+        upload = bar.locator(".tot .dout")
+        expect(download).to_be_visible()
+        expect(upload).to_be_visible()
+        down, up = bar.locator(".tot").evaluate("""e => ['.din', '.dout'].map(selector =>
+            e.querySelector(selector).getBoundingClientRect().toJSON())""")
+        self.assertAlmostEqual(down["top"], up["top"], delta=1)
+        self.assertGreaterEqual(down["left"], up["right"])
+
+    def test_node_traffic_totals_match_rate_order(self):
+        traffic = dict(rx_bps=12000, tx_bps=3000, rx_total=7 * 1024**3, tx_total=2 * 1024**3)
+        node = dict(self.data["nodes"]["nodes"][0], online=True, traffic=traffic)
+        self.page.route("**/api/nodes?*", lambda r: r.fulfill(json=dict(nodes=[node], uptime_window=24)))
+        self.page.route("**/api/traffic?*", lambda r: r.fulfill(json=dict(
+            node=traffic, tunnels=[dict(name="core1", **traffic)], portfw=[])))
+        self.resize(390, 844)
+        self.page.locator(".tabbar button").nth(1).click()
+        card = self.page.locator(".card.node")
+        bar = card.locator(".ndtraf")
+        expect(bar.locator(".tot .din")).to_contain_text("7.00 GB")
+        expect(bar.locator(".tot .dout")).to_contain_text("2.00 GB")
+        self.assert_download_total_on_right(bar)
+        card.locator(".chead").click()
+        card.get_by_role("button", name="مشخصات", exact=True).click()
+        self.assert_download_total_on_right(self.page.get_by_role("dialog").locator(".tf-fig"))
+
     def test_directional_cards_identify_source_destination_and_foreign_connector(self):
         nodes = [dict(id=k, name=v) for k, v in (("entry", "DE01"), ("exit", "SHATEL"), ("relay", "RESP-01"))]
         def lane(key, a, b, ip1, ip2, profile_a, profile_b):
@@ -483,6 +510,7 @@ class ResponsivePanel(unittest.TestCase):
             for tab, card in ((1, core), (3, route)):
                 seg.nth(tab).click()
                 bar = card.locator(".ltraf")
+                self.assert_download_total_on_right(bar)
                 positions = bar.locator(":scope > .iso, .tot b").evaluate_all(
                     "els => els.map(e => {const r=e.getBoundingClientRect();return r.top+r.height/2})")
                 self.assertEqual(len(positions), 4)
