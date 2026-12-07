@@ -865,99 +865,46 @@ class ResponsivePanel(unittest.TestCase):
         self.assertEqual([posted[0][k] for k in ("id", "raw_profile", "raw_profile_down", "a_ip", "a_raw_down_ip", "b_raw_down_ip")],
                          ["raw1", "ah", "esp", ips["1"][0], ips["1"][1], ips["2"][1]])
 
-    def test_direct_send_options_expand_and_collapse_in_place(self):
+    def test_http_direction_methods(self):
+        self.check_direction_methods("http", False)
+
+    def test_grpc_direction_methods(self):
+        self.check_direction_methods("grpc", True)
+
+    def test_ws_direction_methods(self):
+        self.check_direction_methods("ws", False)
+
+    def check_direction_methods(self, carrier, ech):
         self.resize(390, 844)
-        editor, _ = self.open_core_editor({"1": ["192.0.2.1"], "2": ["198.51.100.2"]},
-                                          {"1": "DE01", "2": "SHATEL"}, transport="ws", cdn_carrier="ws")
-        toggle = editor.get_by_role("switch", name="ارسال مستقیم در یک جهت")
-        sender = editor.get_by_role("radiogroup", name="فرستندهٔ مسیر مستقیم")
-        workers = editor.locator(".wksec:visible").element_handle()
-        toggle.scroll_into_view_if_needed()
-
-        def check_motion(control, expands, animated):
-            heights = control.evaluate("""async (control, [toggle, workers]) => {
-                const gap = () => workers.getBoundingClientRect().top - toggle.getBoundingClientRect().bottom
-                const samples = [gap()]
-                control.click()
-                const start = performance.now()
-                do {
-                    await new Promise(requestAnimationFrame)
-                    samples.push(gap())
-                } while (performance.now() - start < 550)
-                return samples
-            }""", [toggle.element_handle(), workers])
-            first, last = heights[0], heights[-1]
-            self.assertGreater((last - first) if expands else (first - last), 20)
-            low, high = sorted((first, last))
-            self.assertEqual(any(low + 2 < h < high - 2 for h in heights), animated)
-
-        for preference in ("no-preference", "reduce"):
-            with self.subTest(preference=preference):
-                self.page.emulate_media(reduced_motion=preference)
-                animated = preference == "no-preference"
-                check_motion(toggle, True, animated)
-                check_motion(sender.get_by_role("radio", name="DE01 مستقیم به SHATEL"), False, animated)
-                check_motion(sender.get_by_role("radio", name="SHATEL مستقیم به DE01"), True, animated)
-                check_motion(toggle, False, animated)
-                expect(sender).to_have_count(0)
-
-    def test_http_split_switch_submits_one_tunnel_with_named_directions(self):
-        self.check_split_sender("http", 2053)
-
-    def test_ws_split_switch_submits_named_sender(self):
-        self.check_split_sender("ws", 2053)
-
-    def test_grpc_split_switch_submits_named_sender(self):
-        self.check_split_sender("grpc", 443)
-
-    def check_split_sender(self, carrier, port):
-        edge = f"203.0.113.1:{port}"
-        self.resize(390, 844)
-        endpoints = {"1": ["192.0.2.1"], "2": ["198.51.100.2"]}
-        editor, posted = self.open_core_editor(endpoints, {"1": "DE01", "2": "SHATEL"}, transport="ws",
-                                              cdn_carrier=carrier, ws_tls=True, ws_host="cdn.example.org",
-                                              cdn=dict(provider="cf", zone="example.org", host="cdn.example.org", port=25303, tls=True),
-                                              edge_ip=edge, ws_path="/carrier", port=25303)
-        toggle = editor.get_by_role("switch", name="ارسال مستقیم در یک جهت")
-        expect(toggle).not_to_be_checked()
-        toggle.focus()
-        toggle.press("Space")
-        expect(toggle).to_be_checked()
-        group = editor.get_by_role("radiogroup", name="فرستندهٔ مسیر مستقیم")
-        client = group.get_by_role("radio", name="SHATEL مستقیم به DE01")
-        server = group.get_by_role("radio", name="DE01 مستقیم به SHATEL")
-        expect(client).to_be_checked()
-        shape = editor.get_by_role("group", name="تنظیمات جریان " + ("gRPC" if carrier == "grpc" else "HTTP"), exact=True)
-        expect(shape).to_be_visible(visible=carrier == "grpc")
-        methods = editor.get_by_role("radiogroup", name="روش دانلود از شبکهٔ توزیع محتوا")
-        stream = methods.get_by_role("radio", name="اتصال ماندگار", exact=False)
-        chunked = methods.get_by_role("radio", name="تکه‌ای و موازی", exact=False)
-        expect(chunked if carrier == "http" else stream).to_be_checked()
-        selected = stream if carrier == "http" else chunked
-        selected.click()
-        expect(selected).to_be_checked()
-        self.assertTrue(methods.evaluate("(el) => el.scrollWidth <= el.clientWidth"))
-        server.click()
-        expect(methods).to_have_count(0)
-        expect(server).to_be_checked()
-        expect(shape).to_be_visible(visible=carrier != "ws")
-        client.focus()
-        client.press("Space")
-        expect(client).to_be_checked()
-        expect(shape).to_be_visible(visible=carrier == "http")
-        expect(selected).to_be_checked()
-        self.assertTrue(group.evaluate("(el) => el.scrollWidth <= el.clientWidth"))
-        self.assertTrue(toggle.evaluate("(el) => el.scrollWidth <= el.clientWidth"))
-        if os.environ.get("TNL_SPLIT_SHOT"):
-            toggle.scroll_into_view_if_needed()
-            self.page.screenshot(path=os.environ["TNL_SPLIT_SHOT"])
+        editor, posted = self.open_core_editor({"1": ["192.0.2.1"], "2": ["198.51.100.2"]},
+            {"1": "DE01", "2": "SHATEL"}, transport="ws", cdn_carrier=carrier, ws_tls=True, ech=ech,
+            ws_host="cdn.example.org", edge_ip="203.0.113.1:443", port=25303, http_direct_return=True,
+            cdn_uplink="direct", cdn_downlink="chunked")
+        up_name, down_name = "آپلود از SHATEL به DE01", "دانلود از DE01 به SHATEL"
+        up = editor.get_by_role("radiogroup", name=up_name, exact=True)
+        down = editor.get_by_role("radiogroup", name=down_name, exact=True)
+        up_method = editor.get_by_role("radiogroup", name="روش اتصال برای " + up_name)
+        down_method = editor.get_by_role("radiogroup", name="روش اتصال برای " + down_name)
+        expect(up.get_by_role("radio", name="مستقیم")).to_be_checked()
+        expect(up_method).to_have_count(0)
+        expect(down_method.get_by_role("radio", name="تکه‌ای و موازی")).to_be_checked()
+        up.get_by_role("radio", name="CDN").click()
+        up_method.get_by_role("radio", name="تکه‌ای و موازی").press("Space")
+        expect(up_method.get_by_role("radio", name="تکه‌ای و موازی")).to_be_checked()
+        down.get_by_role("radio", name="مستقیم").click()
+        expect(down_method).to_have_count(0)
+        down.get_by_role("radio", name="CDN").click()
+        expect(down_method.get_by_role("radio", name="اتصال ماندگار")).to_be_checked()
+        for box in (up, down, up_method, down_method):
+            self.assertTrue(box.evaluate("(e) => e.scrollWidth <= e.clientWidth"))
+        if os.environ.get("TNL_PATH_SHOT"):
+            editor.locator(".cdn-paths").scroll_into_view_if_needed()
+            self.page.screenshot(path=os.environ["TNL_PATH_SHOT"])
         with self.page.expect_request("**/api/edit-link"):
             editor.locator(".mfoot .primary").click()
         body, = posted
-        self.assertEqual((body["id"], body["cdn_carrier"], body["http_direct_return"]), ("raw1", carrier, True))
-        self.assertTrue(body["http_direct_upload"])
-        self.assertEqual(body["cdn_download_mode"], "stream" if carrier == "http" else "chunked")
-        self.assertEqual((body["port"], body["edge_ip"]), ("25303", edge))
+        self.assertEqual((body["cdn_uplink"], body["cdn_downlink"], body.get("ech", False)),
+                         ("chunked", "stream", ech))
 
     def test_raw_address_menu_aligns_fixed_and_selectable_endpoints(self):
         self.resize(390, 844)

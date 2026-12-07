@@ -2,7 +2,7 @@ import { T, TF } from '../../../i18n/fa.js'
 import { latinDigits } from '../../../lib/num.js'
 import { edgePort, isIpv4, providerName } from '../../../lib/cdn.js'
 import { POOL_MAX, SPROT_DEFAULT, cdnLabel, cdnShape } from './presets.js'
-import { cdnShapeApplies, cdnShapeOn, dportsOn, sprotLive } from './gates.js'
+import { sharedCdnOrigin, cdnShapeApplies, cdnShapeOn, dportsOn, sprotLive } from './gates.js'
 
 function blank(text) {
   return latinDigits(text).trim() === ''
@@ -138,7 +138,7 @@ export function poolOwners(pool, owners) {
 
 export function cfEdgePortError(form, pool = false) {
   if (form.Cdn === 'grpc') return T('cdn_grpc_443')
-  if (form.DirectReturn) return ''
+  if (sharedCdnOrigin(form)) return ''
   return T(pool ? 'cdn_pool_443' : 'cdn_cf_443')
 }
 

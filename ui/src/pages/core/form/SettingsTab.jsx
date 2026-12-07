@@ -15,7 +15,7 @@ import WsToggleRows from './WsToggleRows.jsx'
 import FecSection from './FecSection.jsx'
 import DesyncSection from './DesyncSection.jsx'
 import CdnPortRules from './CdnPortRules.jsx'
-import { coverOk, wkCarrier } from './gates.js'
+import { sharedCdnOrigin, coverOk, wkCarrier } from './gates.js'
 import Icon from '../../../components/Icon.jsx'
 import { TRANSPORTS, cipherItems } from './presets.js'
 import { portErr } from './validate.js'
@@ -168,7 +168,7 @@ export default function SettingsTab({
           <CdnPortRules
             infos={portRules}
             port={form.port}
-            flexible={form.WsTls && !form.DirectReturn}
+            flexible={form.WsTls && !sharedCdnOrigin(form)}
             bad={!!portError}
             onPick={(v) => patch({ port: v, portAuto: false })}
           />

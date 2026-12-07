@@ -2,7 +2,7 @@ import { T } from '../../../i18n/fa.js'
 import { cdnSingle, labelOf } from '../../../lib/cdn.js'
 import {
   bandOn,
-  cdnDownloadMode,
+  sharedCdnOrigin,
   cdnShapeApplies,
   cdnShapeOn,
   desyncOk,
@@ -54,10 +54,9 @@ function poolCollect(form, owners, body) {
 
 function shapeCollect(form, enums, body) {
   body.cdn_carrier = form.Cdn
-  body.http_direct_return = directReturnAvailable(form) && !!form.DirectReturn
-  body.http_direct_upload = body.http_direct_return && !!form.DirectUpload
-  if (body.http_direct_upload) body.cdn_download_mode = cdnDownloadMode(form)
-  if (body.http_direct_return && form.cipher === 'none') return 'برای مسیر مستقیم، رمزنگاری تونل را فعال کنید.'
+  body.cdn_uplink = directReturnAvailable(form) ? form.UpPath : 'stream'
+  body.cdn_downlink = directReturnAvailable(form) ? form.DownPath : 'stream'
+  if (sharedCdnOrigin(form) && form.cipher === 'none') return 'برای این مسیر، رمزنگاری تونل را فعال کنید.'
   if (!cdnShapeOn(form)) return ''
   const shapeError = cdnShapeErr(form, enums)
   if (shapeError) return shapeError
@@ -251,8 +250,9 @@ export function collectCarrier(form, cfg, owners, body) {
       body.ws_pool = false
       body.ws_host = form.wsHost.trim()
       body.edge_ip = form.wsEdge.trim()
-      if (form.WsTls && !body.ws_host) return T('wss_need_host')
-      if (form.WsTls && !body.edge_ip) return T('wss_need_edge')
+      const needsEdge = form.WsTls && (body.cdn_uplink !== 'direct' || body.cdn_downlink !== 'direct')
+      if (needsEdge && !body.ws_host) return T('wss_need_host')
+      if (needsEdge && !body.edge_ip) return T('wss_need_edge')
       if (form.Cdn === 'grpc' && !form.WsTls) return T('cdn_need_wss')
     }
   }

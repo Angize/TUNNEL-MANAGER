@@ -8,7 +8,7 @@ import WorkersSection from './WorkersSection.jsx'
 import WsPool from './WsPool.jsx'
 import CdnHostField from './CdnHostField.jsx'
 import { cdnAuto } from '../../../lib/cdn.js'
-import { cdnDownloadMode, cdnPathOff, cdnShapeApplies, cdnShapeOn, directReturnAvailable } from './gates.js'
+import { cdnPathOff, cdnShapeApplies, cdnShapeOn, directReturnAvailable } from './gates.js'
 import { CDN_FIELD_NAMES, cdnLabel, cdnShape, wsProfiles } from './presets.js'
 import { cdnShapeErr } from './validate.js'
 import { T } from '../../../i18n/fa.js'
@@ -67,6 +67,26 @@ function CdnShape(props) {
   )
 }
 
+function PathChoice({ title, path, onChange }) {
+  const direct = path === 'direct'
+  return (
+    <fieldset className="cdn-path-choice">
+      <legend>{title}</legend>
+      <Seg2 label={title}>
+        <SegOpt on={direct} title="مستقیم" onClick={() => onChange('direct')} />
+        <SegOpt on={!direct} title="CDN" onClick={() => { if (direct) onChange('stream') }} />
+      </Seg2>
+      <Reveal show={!direct}>
+        <label>روش اتصال</label>
+        <Seg2 label={`روش اتصال برای ${title}`}>
+          <SegOpt on={path === 'stream'} title="اتصال ماندگار" onClick={() => onChange('stream')} />
+          <SegOpt on={path === 'chunked'} title="تکه‌ای و موازی" onClick={() => onChange('chunked')} />
+        </Seg2>
+      </Reveal>
+    </fieldset>
+  )
+}
+
 function Ws({ form, cfg, sides, live, cdnKeys, cdnOwners, serverIp, onCdnMade, patch }) {
   const server = sides[form.Srv]?.name || 'سرور'
   const client = sides[form.Srv === 'a' ? 'b' : 'a']?.name || 'کلاینت'
@@ -95,25 +115,10 @@ function Ws({ form, cfg, sides, live, cdnKeys, cdnOwners, serverIp, onCdnMade, p
           ))}
       </Tiles>
       {directReturnAvailable(form) && (
-        <>
-          <SwitchRow on={form.DirectReturn} title="ارسال مستقیم در یک جهت"
-            note="ترافیک جهت برگشت از شبکهٔ توزیع محتوا می‌گذرد."
-            onToggle={() => patch({ DirectReturn: !form.DirectReturn })} />
-          <Reveal show={form.DirectReturn}>
-            <label>فرستندهٔ مسیر مستقیم</label>
-            <Seg2 label="فرستندهٔ مسیر مستقیم">
-              <SegOpt on={form.DirectUpload} title={client} sub={`مستقیم به ${server}`} onClick={() => patch({ DirectUpload: true })} />
-              <SegOpt on={!form.DirectUpload} title={server} sub={`مستقیم به ${client}`} onClick={() => patch({ DirectUpload: false })} />
-            </Seg2>
-            <Reveal show={form.DirectUpload}>
-              <label>روش دانلود از شبکهٔ توزیع محتوا</label>
-              <Seg2 label="روش دانلود از شبکهٔ توزیع محتوا">
-                <SegOpt on={cdnDownloadMode(form) === 'stream'} title="اتصال ماندگار" sub="دریافت روی جریان باز" onClick={() => patch({ DownloadMode: 'stream' })} />
-                <SegOpt on={cdnDownloadMode(form) === 'chunked'} title="تکه‌ای و موازی" sub="دریافت دوبارهٔ بخش‌های ناقص" onClick={() => patch({ DownloadMode: 'chunked' })} />
-              </Seg2>
-            </Reveal>
-          </Reveal>
-        </>
+        <div className="cdn-paths">
+          <PathChoice title={`آپلود از ${client} به ${server}`} path={form.UpPath} onChange={(v) => patch({ UpPath: v })} />
+          <PathChoice title={`دانلود از ${server} به ${client}`} path={form.DownPath} onChange={(v) => patch({ DownPath: v })} />
+        </div>
       )}
       <WorkersSection form={form} cfg={cfg} sides={sides} patch={patch} />
       <CdnShape form={form} enums={cfg.enums} patch={patch} />

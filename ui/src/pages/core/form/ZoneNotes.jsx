@@ -1,9 +1,10 @@
+import { sharedCdnOrigin } from './gates.js'
 import { useEffect, useState } from 'react'
 import { WarnCap } from './controls.jsx'
 import { apiPost } from '../../../lib/api.js'
 
 export default function ZoneNotes({ form, zones }) {
-  const sig = JSON.stringify([zones, { ws_tls: !!form.WsTls, cdn_carrier: form.Cdn, http_direct_return: !!form.DirectReturn }])
+  const sig = JSON.stringify([zones, { ws_tls: !!form.WsTls, cdn_carrier: form.Cdn, http_direct_return: sharedCdnOrigin(form) }])
   const [got, setGot] = useState({ sig: '', notes: [] })
 
   useEffect(() => {

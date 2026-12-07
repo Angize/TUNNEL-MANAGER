@@ -2998,7 +2998,7 @@ _LINK_EXTRA_KEYS = ("port", "psk", "cipher", "transport", "obfs", "cover", "cove
                     "sport_lo", "sport_hi", "conntrack_bypass", "port_tries", "a_workers", "b_workers",
                     "fec", "fec_data", "fec_parity", "ws_host", "ws_path", "ws_tls",
                     "sni_split", "split_pos", "sni_mode", "split_ttl", "cdn_carrier",
-                    "http_up_workers", "http_up_batch_kb", "http_streams", "http_up_rate", "http_direct_return", "http_direct_upload", "cdn_download_mode",
+                    "http_up_workers", "http_up_batch_kb", "http_streams", "http_up_rate", "http_direct_return", "http_direct_upload", "cdn_download_mode", "cdn_uplink", "cdn_downlink",
                     "ech", "ws_ech", "ech_proxy", "ech_proxy_id", "edge_ip", "ws_pool",
                     "ws_edge_ips", "ws_edge_ip_groups", "ws_edge_snis", "ws_pool_auto",
                     "ws_rotate_secs", "ws_port_roll", "gso",
@@ -3233,7 +3233,7 @@ def _ech_or_stored(host, fetched, stored):
 
 
 def _ech_known(cur):
-    if not cur.get("ech"):
+    if not cur.get("ech") or _direct_only(cur):
         return {}
     got = {s["host"]: s.get("ech") or "" for s in cur.get("ws_edge_snis") or []}
     if cur.get("ws_host"):
@@ -3316,11 +3316,13 @@ def _tunnel_extra(src):
         e.update(_cdn_shape_fields(src, None, _cdn))
     if src.get("http_direct_return"):
         e["http_direct_return"] = True
+        if src.get("cdn_uplink"):
+            e.update(cdn_uplink=src["cdn_uplink"], cdn_downlink=src["cdn_downlink"])
         if src.get("http_direct_upload"):
             e["http_direct_upload"] = True
             if "cdn_download_mode" in src:
                 e["cdn_download_mode"] = src["cdn_download_mode"]
-    if src.get("ech"):
+    if src.get("ech") and not _direct_only(src):
         host = src.get("ws_host")
         if host:
             e["ws_ech"] = _ech_or_stored(host, _fetch_ech(host, _ech_px(src)), src.get("ws_ech"))
@@ -3328,7 +3330,7 @@ def _tunnel_extra(src):
         e["edge_ip"] = src["edge_ip"]
     if src.get("ws_pool"):
         e["ws_edge_ips"] = src["ws_edge_ips"]
-        pool_ech = bool(src.get("ech"))
+        pool_ech = bool(src.get("ech")) and not _direct_only(src)
         hosts = [s["host"] for s in src["ws_edge_snis"]]
         ech_map = _fetch_ech_map(hosts, _ech_px(src)) if pool_ech else {}
         psnis = []
@@ -6980,6 +6982,10 @@ def _edge_not_end(extra, A, B):
                   "the private-CDN edge must be a third node, not one of this tunnel's two ends")
 
 
+def _direct_only(src):
+    return src.get("cdn_uplink") == src.get("cdn_downlink") == "direct"
+
+
 def _ws_fields(d, cur, ech_later):
     out = {}
     out["ws_port_roll"] = bool(d["ws_port_roll"] if "ws_port_roll" in d else cur.get("ws_port_roll"))
@@ -6988,8 +6994,9 @@ def _ws_fields(d, cur, ech_later):
         return out
     if (d.get("self_ech") if "self_ech" in d else cur.get("self_ech")):
         return _self_ech_fields(d, cur, out)
+    direct_only = _direct_only({**cur, **d})
     if (d.get("ws_pool") if "ws_pool" in d else cur.get("ws_pool")):
-        out.update(_ws_pool_fields(d, cur))
+        out.update(_ws_pool_fields(d, cur, direct_only))
         return out
     host = str((d["ws_host"] if "ws_host" in d else cur.get("ws_host")) or "").strip()
     if host and not re.match(r"^[A-Za-z0-9.-]{1,253}$", host):
@@ -6999,7 +7006,7 @@ def _ws_fields(d, cur, ech_later):
     _ws_path_into(out, d, cur)
     tls = d.get("ws_tls") if ("ws_tls" in d) else cur.get("ws_tls")
     if bool(tls):
-        if not host:
+        if not host and not direct_only:
             raise Bad("wss_needs_host", "برای wss (TLS به CDN) باید دامنه (ws_host) را وارد کنی",
                       "wss (TLS to the CDN) needs a domain (ws_host)")
         out["ws_tls"] = True
@@ -7014,7 +7021,7 @@ def _ws_fields(d, cur, ech_later):
         if sep:
             _edge_port_ok(int(ep), bool(out.get("ws_tls")))
         out["edge_ip"] = edge
-    if out.get("ws_tls") and not edge:
+    if out.get("ws_tls") and not edge and not direct_only:
         raise Bad("wss_needs_edge", "wss یعنی TLS روی لبهٔ CDN باز می‌شود، ولی «آی‌پیِ لبهٔ CDN» خالی است — "
                   "کلاینت مستقیم به خودِ سرور دیال می‌کند و هستهٔ سرور هیچ‌جا TLS را باز نمی‌کند، "
                   "پس تونل هرگز بالا نمی‌آید. آی‌پیِ لبه را بگذار یا wss را خاموش کن",
@@ -7027,7 +7034,7 @@ def _ws_fields(d, cur, ech_later):
                       "ECH needs wss — turn wss (TLS to the CDN) on first")
         px = _ech_proxy_fields(d, cur, out)
         out["ech"] = True
-        if not ech_later:
+        if not ech_later and not direct_only:
             cfg = _fetch_ech(host, px)
             known = _ech_known(cur)
             if not cfg and host.lower() not in known:
@@ -7061,7 +7068,7 @@ def _rotate_default(d, cur, key):
     return 600 if v is None else v
 
 
-def _ws_pool_fields(d, cur):
+def _ws_pool_fields(d, cur, direct_only):
     def _list(key):
         return (d[key] if key in d else cur.get(key)) or []
 
@@ -7111,7 +7118,8 @@ def _ws_pool_fields(d, cur):
     ip_groups = _pool_groups({_ip(str(k).strip()): str(v or "") for k, v in raw_groups.items()}, clean_ips, prov_of)
     path = {}
     _ws_path_into(path, d, cur)
-    ech_on = bool(d.get("ech") if "ech" in d else cur.get("ech"))
+    ech_requested = bool(d.get("ech") if "ech" in d else cur.get("ech"))
+    ech_on = ech_requested and not direct_only
     if ech_on:
         for prov in prov_of.values():
             if prov not in ("", "cf"):
@@ -7131,7 +7139,7 @@ def _ws_pool_fields(d, cur):
     res = {
         "ws_pool": True,
         "ws_tls": True,
-        "ech": ech_on,
+        "ech": ech_requested,
         "cdn_carrier": _cdn_carrier(d, cur),
         "ws_edge_ips": clean_ips,
         **({"ws_edge_ip_groups": ip_groups} if ip_groups else {}),
@@ -7240,7 +7248,7 @@ _SHAPE_WS_ONLY = ("ws_host", "ws_path", "ws_tls", "cdn_carrier", "ech", "ws_ech"
                   "ech_proxy_id", "edge_ip", "ws_pool", "ws_edge_ips", "ws_edge_ip_groups", "ws_edge_snis", "ws_pool_auto",
                   "ws_rotate_secs", "ws_port_roll", "sni_split", "split_pos", "sni_mode", "split_ttl",
                   "self_ech", "ech_public", "self_ech_mat",
-                  "http_up_workers", "http_up_batch_kb", "http_up_rate", "http_streams", "http_direct_return", "http_direct_upload", "cdn_download_mode")
+                  "http_up_workers", "http_up_batch_kb", "http_up_rate", "http_streams", "http_direct_return", "http_direct_upload", "cdn_download_mode", "cdn_uplink", "cdn_downlink")
 _SHAPE_DATAGRAM = ("fec", "fec_data", "fec_parity")
 _SHAPE_DESYNC = ("fake_desync", "fake_count", "fake_mode")
 
@@ -7456,11 +7464,18 @@ def _core_extra(d, cur, a_ip, b_ip, a_ips, b_ips, new=False, ech_later=False):
     if transport == "ws":
         ce.update(_ws_fields(d, cur, ech_later))
         split_ok = ce.get("ws_tls") and not (ce.get("self_ech") or ce.get("edges"))
-        if d.get("http_direct_return", split_ok and cur.get("http_direct_return")):
+        paths = tuple(d.get(k, cur.get(k) if split_ok else None) for k in ("cdn_uplink", "cdn_downlink"))
+        has_paths = any(path is not None for path in paths)
+        if has_paths and any(path not in ("direct", "stream", "chunked") for path in paths):
+            raise Bad("bad_cdn_paths", "مسیر آپلود و دانلود را مشخص کنید.")
+        shared = paths != ("stream", "stream") if has_paths else d.get("http_direct_return", split_ok and cur.get("http_direct_return"))
+        if shared:
             if not split_ok or cipher == "none":
                 raise Bad("bad_http_direct_return", "مسیر مستقیم به رمزنگاری تونل و اتصال امن به لبهٔ CDN نیاز دارد.")
             ce["http_direct_return"] = True
-            if d.get("http_direct_upload", cur.get("http_direct_upload")):
+            if has_paths:
+                ce["cdn_uplink"], ce["cdn_downlink"] = paths
+            elif d.get("http_direct_upload", cur.get("http_direct_upload")):
                 ce["http_direct_upload"] = True
                 mode = d.get("cdn_download_mode", cur.get("cdn_download_mode"))
                 if mode is None:
@@ -8965,7 +8980,7 @@ _ech_healed_seq = {}
 
 
 def _ech_link_hosts(L):
-    if L.get("type") != "core" or not L.get("ech") or not L.get("enabled", True):
+    if L.get("type") != "core" or not L.get("ech") or _direct_only(L) or not L.get("enabled", True):
         return None
     if L.get("ws_pool") and L.get("ws_edge_snis"):
         hosts = [s.get("host") for s in L["ws_edge_snis"] if isinstance(s, dict) and s.get("host")]
@@ -10124,7 +10139,11 @@ def _pf_body(d, listen_port, dst_port, dst_ips, rotate, interval_min):
 def _direction_path(link):
     family = (link.get("cdn_carrier") or link.get("transport")) if link["type"] == "core" else link["type"]
     a_carrier = b_carrier = family.upper()
-    if link.get("http_direct_return"):
+    if link.get("cdn_uplink"):
+        names = {"direct": "مستقیم", "stream": "CDN", "chunked": "CDN تکه‌ای"}
+        up, down = (family.upper() + " · " + names[link[k]] for k in ("cdn_uplink", "cdn_downlink"))
+        a_carrier, b_carrier = (down, up) if _srv_is_a(link) else (up, down)
+    elif link.get("http_direct_return"):
         direct, cdn = family.upper() + " · مستقیم", family.upper() + " · CDN"
         direct_from_a = _srv_is_a(link) != bool(link.get("http_direct_upload"))
         a_carrier, b_carrier = (direct, cdn) if direct_from_a else (cdn, direct)
