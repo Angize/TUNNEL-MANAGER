@@ -389,11 +389,6 @@
   padding-inline: 5px;
   font-size: 13px;
   font-weight: 750;
-  color: var(--acc-tx);
-}
-
-.direction-lane.download legend {
-  color: var(--gold-tx);
 }
 
 .direction-lane legend span {
