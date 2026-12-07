@@ -888,6 +888,25 @@ class ResponsivePanel(unittest.TestCase):
         expect(up.get_by_role("radio", name="مستقیم")).to_be_checked()
         expect(up_method).to_have_count(0)
         expect(down_method.get_by_role("radio", name="تکه‌ای و موازی")).to_be_checked()
+        carrier_title = "نوعِ اتصال روی CDN"
+        def typography(text):
+            return text.evaluate("""el => {
+                const s = getComputedStyle(el)
+                return [s.fontFamily, s.fontSize, s.fontWeight, s.lineHeight, s.letterSpacing]
+            }""")
+        heading = typography(editor.get_by_text(carrier_title, exact=True))
+        carrier_options = editor.get_by_role("radiogroup", name=carrier_title)
+        option = typography(carrier_options.get_by_text("http", exact=True))
+        cards = editor.locator(".cdn-paths > fieldset")
+        expect(cards).to_have_count(2)
+        for card, title in zip(cards.all(), (up_name, down_name)):
+            legend = card.locator("legend")
+            expect(legend).to_have_text(title)
+            self.assertEqual(typography(legend), heading)
+            self.assertEqual(card.evaluate("e => getComputedStyle(e).borderTopStyle"), "solid")
+        for group, choice in ((up, "مستقیم"), (down, "CDN"), (down_method, "تکه‌ای و موازی")):
+            self.assertEqual(typography(group.get_by_text(choice, exact=True)), option)
+            self.assertEqual(group.get_by_text(choice, exact=True).evaluate("e => getComputedStyle(e).textAlign"), "center")
         up.get_by_role("radio", name="CDN").click()
         up_method.get_by_role("radio", name="تکه‌ای و موازی").press("Space")
         expect(up_method.get_by_role("radio", name="تکه‌ای و موازی")).to_be_checked()
