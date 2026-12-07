@@ -36,6 +36,45 @@ class HttpDirectReturn(CoreTunnelFixture):
                             self.assertTrue(body["http_direct_return"])
                             self.assertEqual(bool(body.get("http_direct_upload")), enabled)
 
+    @patch.object(p, "_fetch_ech", return_value="AQID")
+    def test_direction_methods_survive_create_edit_and_rebuild(self, _):
+        for i, carrier in enumerate(("http", "ws", "grpc")):
+            for pool in (False, True):
+                req = dict(type="core", a_node="ir", b_node="de", a_ip=self.ips["ir"][0], b_ip=self.ips["de"][0],
+                           id=1 + i * 2 + int(pool), port=25303 + i * 2 + int(pool), transport="ws", cdn_carrier=carrier,
+                           server_side="b", ws_host="cdn.example.org", edge_ip="203.0.113.1:443", ws_tls=True,
+                           cdn_uplink="chunked", cdn_downlink="direct")
+                if pool:
+                    req.update(ws_pool=True, ws_edge_ips=["203.0.113.1:443", "203.0.113.2:443"], ws_edge_snis=["cdn.example.org"])
+                self.assertTrue(p.API["create-tunnel"](req)["ok"])
+                link = next(item for item in p.load_links() if item["port"] == req["port"])
+                ref = dict(type="core", id=link["id"])
+                for ech in (False, True):
+                    for up in ("stream", "chunked", "direct"):
+                        for down in ("stream", "chunked", "direct"):
+                            self.assertTrue(p.API["edit-link"](dict(ref, cdn_uplink=up, cdn_downlink=down, ech=ech))["ok"])
+                            expected = (up, down) if (up, down) != ("stream", "stream") else (None, None)
+                            actual = lambda b: (b.get("cdn_uplink"), b.get("cdn_downlink"))
+                            self.assertEqual(actual(p.get_link(ref["id"])), expected)
+                            self.assertEqual({k:actual(b) for k,b in self.sent.items()}, {"ir":expected,"de":expected})
+                            self.sent.clear()
+                            self.assertTrue(p.API["rebuild-link"](ref)["ok"])
+                            self.assertEqual({k:actual(b) for k,b in self.sent.items()}, {"ir":expected,"de":expected})
+
+    def test_direct_only_needs_no_cdn_hostname_or_ech_lookup(self):
+        for i, carrier in enumerate(("http", "ws", "grpc"), 1):
+            req = dict(type="core", a_node="ir", b_node="de", a_ip=self.ips["ir"][0], b_ip=self.ips["de"][0],
+                       id=i, port=25000 + i, transport="ws", cdn_carrier=carrier, server_side="b",
+                       cdn_uplink="direct", cdn_downlink="direct", ech=True, ws_tls=True)
+            with patch.object(p, "_fetch_ech", side_effect=AssertionError("direct route used DNS")):
+                self.assertTrue(p.API["create-tunnel"](req)["ok"])
+                link = next(row for row in p.load_links() if row["port"] == req["port"])
+                self.assertTrue(p.API["rebuild-link"](dict(id=link["id"], type="core"))["ok"])
+                self.assertIsNone(p._ech_link_hosts(link))
+                for body in self.sent.values():
+                    self.assertEqual((body["cdn_uplink"], body["cdn_downlink"]), ("direct", "direct"))
+                    self.assertFalse(body.get("ws_ech"))
+
     def test_managed_grpc_split_checks_each_cloudflare_edge_port(self):
         edges = ["203.0.113.1:443", "203.0.113.2:2053"]
         extra = dict(cdn_carrier="grpc", ws_tls=True, http_direct_return=True, ws_edge_ips=edges)

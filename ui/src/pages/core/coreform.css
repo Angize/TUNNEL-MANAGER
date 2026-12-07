@@ -586,3 +586,21 @@
     height: 14px;
   }
 }
+
+.cdn-paths {
+  display: grid;
+  gap: 12px;
+  margin-block: 12px;
+}
+.cdn-path-choice {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--card);
+}
+.cdn-path-choice legend {
+  padding-inline: 5px;
+  font-weight: 700;
+}

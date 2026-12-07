@@ -177,6 +177,8 @@ function Cell({ c }) {
   )
 }
 
+const pathLabel = { direct: 'مستقیم', stream: 'از CDN با اتصال ماندگار', chunked: 'از CDN به‌صورت تکه‌ای' }
+
 export default function CoreMeta({ link }) {
   const { enums, defaults } = useUiConfig()
   const rungTransports = (enums && enums.tr_rung) || []
@@ -188,7 +190,8 @@ export default function CoreMeta({ link }) {
       cell(T('tun_ip'), <TunnelIp subnet={link.subnet} host={SERVER_HOST} />),
     ],
     ...sidePorts(link, rungTransports, ported, facadePorts, defaults),
-    ...(link.http_direct_return ? [[cell('ارسال', <b>{link.http_direct_upload ? 'مستقیم' : 'از طریق CDN'}</b>), cell('ارسال', <b>{link.http_direct_upload ? 'از طریق CDN' : 'مستقیم'}</b>)]] : []),
+    ...(link.cdn_uplink ? [[cell('آپلود', <b>{pathLabel[link.cdn_uplink]}</b>), cell('دانلود', <b>{pathLabel[link.cdn_downlink]}</b>)]] :
+      link.http_direct_return ? [[cell('ارسال', <b>{link.http_direct_upload ? 'مستقیم' : 'از طریق CDN'}</b>), cell('ارسال', <b>{link.http_direct_upload ? 'از طریق CDN' : 'مستقیم'}</b>)]] : []),
     ...pairs(sharedCells(link, ported, defaults)),
   ]
 

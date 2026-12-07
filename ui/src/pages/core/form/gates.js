@@ -72,12 +72,12 @@ export function dsTtlUsed(form) {
   return !(form.Tr === 'raw' && form.DesyncMode === 'badsum')
 }
 
-export function cdnDownloadMode(form) {
-  return form.DownloadMode || (form.Cdn === 'http' ? 'chunked' : 'stream')
+export function sharedCdnOrigin(form) {
+  return directReturnAvailable(form) && (form.UpPath !== 'stream' || form.DownPath !== 'stream')
 }
 
 export function cdnShapeOn(form) {
-  if (directReturnAvailable(form) && form.DirectReturn && form.DirectUpload && cdnDownloadMode(form) === 'chunked') return false
+  if (directReturnAvailable(form) && form.UpPath === 'direct' && form.DownPath === 'chunked') return false
   return form.Tr === 'ws' && (form.Cdn === 'http' || form.Cdn === 'grpc')
 }
 
@@ -94,7 +94,7 @@ export function coverOk(form) {
 }
 
 export function wssMandatory(form) {
-  return form.Tr === 'ws' && (form.pool.pool || form.Cdn === 'grpc' || form.SelfEch || form.EdgeOn || (directReturnAvailable(form) && form.DirectReturn))
+  return form.Tr === 'ws' && (form.pool.pool || form.Cdn === 'grpc' || form.SelfEch || form.EdgeOn || sharedCdnOrigin(form))
 }
 
 export function cdnPathOff(form) {

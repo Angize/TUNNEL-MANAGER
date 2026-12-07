@@ -1,3 +1,4 @@
+import { sharedCdnOrigin } from './gates.js'
 import { useLayoutEffect, useRef, useState } from 'react'
 import Icon from '../../../components/Icon.jsx'
 import Field from '../../../components/Field.jsx'
@@ -167,7 +168,7 @@ export default function CdnHostField({ form, keys, serverIp, patch, onMade }) {
         <>
           <PlacedNote
             provider={form.cdnOwner}
-            hostSsl={form.cdnOwner === 'cf' && (form.DirectReturn || keys?.cf?.ssl_mode !== 'zone')}
+            hostSsl={form.cdnOwner === 'cf' && (sharedCdnOrigin(form) || keys?.cf?.ssl_mode !== 'zone')}
           />
           <ZoneNotes form={form} zones={[{ provider: form.cdnOwner, zone: form.cdnZone }]} />
         </>
