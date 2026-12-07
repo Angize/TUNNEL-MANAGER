@@ -28,8 +28,8 @@
   font-size: 13px;
 }
 .route-leg h4 .ic { width: 15px; height: 15px; }
-.route-leg.upload h4 { color: var(--acc-tx); }
-.route-leg.download h4 { color: var(--ok-tx); }
+.direction-lane.upload legend, .route-leg.upload h4 { color: var(--acc-tx); }
+.direction-lane.download legend, .route-leg.download h4 { color: var(--ok-tx); }
 .route-hops {
   list-style: none;
   padding: 0;

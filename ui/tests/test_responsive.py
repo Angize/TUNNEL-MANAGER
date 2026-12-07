@@ -181,7 +181,21 @@ class ResponsivePanel(unittest.TestCase):
                 self.page.screenshot(path=str(Path(folder) / f"route-card-{width}.png"))
         self.assertEqual([submitted[0][k] for k in ("ingress", "up", "down", "via")], ["i", "core1", "core40", "core4"])
         self.assertEqual(submitted[0]["pins"], {"up": "core1", "down": "core40", "via": "core4"})
+        lane_colors = {}
+        self.page.add_style_tag(content="* { transition: none !important }")
+        for dark in (True, False):
+            self.page.evaluate("dark => document.documentElement.classList.toggle('dark', dark)", dark)
+            for direction, metric in (("download", "din"), ("upload", "dout")):
+                color = traffic.locator(":scope > ." + metric).evaluate("e => getComputedStyle(e).color")
+                expect(card.locator(f".route-leg.{direction} h4")).to_have_css("color", color)
+                lane_colors[dark, direction] = color
         self.page.get_by_role("button", name="ویرایش", exact=True).filter(visible=True).click()
+        for dark in (True, False):
+            self.page.evaluate("dark => document.documentElement.classList.toggle('dark', dark)", dark)
+            for group, direction in ((download, "download"), (upload, "upload")):
+                color = lane_colors[dark, direction]
+                expect(group.locator("legend")).to_have_css("color", color)
+                expect(group.locator("legend svg")).to_have_css("stroke", color)
         pick(upload, "نود مبدأ", "SHATEL")
         pick(upload, "کریر", "TCP")
         expect(upload.get_by_label("آی‌پی مبدأ و تونل")).to_contain_text("192.0.2.3")
