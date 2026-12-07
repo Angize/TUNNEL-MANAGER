@@ -72,8 +72,12 @@ export function dsTtlUsed(form) {
   return !(form.Tr === 'raw' && form.DesyncMode === 'badsum')
 }
 
+export function cdnDownloadMode(form) {
+  return form.DownloadMode || (form.Cdn === 'http' ? 'chunked' : 'stream')
+}
+
 export function cdnShapeOn(form) {
-  if (form.Cdn === 'http' && directReturnAvailable(form) && form.DirectReturn && form.DirectUpload) return false
+  if (directReturnAvailable(form) && form.DirectReturn && form.DirectUpload && cdnDownloadMode(form) === 'chunked') return false
   return form.Tr === 'ws' && (form.Cdn === 'http' || form.Cdn === 'grpc')
 }
 

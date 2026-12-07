@@ -893,13 +893,23 @@ class ResponsivePanel(unittest.TestCase):
         expect(client).to_be_checked()
         shape = editor.get_by_role("group", name="تنظیمات جریان " + ("gRPC" if carrier == "grpc" else "HTTP"), exact=True)
         expect(shape).to_be_visible(visible=carrier == "grpc")
+        methods = editor.get_by_role("radiogroup", name="روش دانلود از شبکهٔ توزیع محتوا")
+        stream = methods.get_by_role("radio", name="اتصال ماندگار", exact=False)
+        chunked = methods.get_by_role("radio", name="تکه‌ای و موازی", exact=False)
+        expect(chunked if carrier == "http" else stream).to_be_checked()
+        selected = stream if carrier == "http" else chunked
+        selected.click()
+        expect(selected).to_be_checked()
+        self.assertTrue(methods.evaluate("(el) => el.scrollWidth <= el.clientWidth"))
         server.click()
+        expect(methods).to_have_count(0)
         expect(server).to_be_checked()
         expect(shape).to_be_visible(visible=carrier != "ws")
         client.focus()
         client.press("Space")
         expect(client).to_be_checked()
-        expect(shape).to_be_visible(visible=carrier == "grpc")
+        expect(shape).to_be_visible(visible=carrier == "http")
+        expect(selected).to_be_checked()
         self.assertTrue(group.evaluate("(el) => el.scrollWidth <= el.clientWidth"))
         self.assertTrue(toggle.evaluate("(el) => el.scrollWidth <= el.clientWidth"))
         if os.environ.get("TNL_SPLIT_SHOT"):
@@ -910,6 +920,7 @@ class ResponsivePanel(unittest.TestCase):
         body, = posted
         self.assertEqual((body["id"], body["cdn_carrier"], body["http_direct_return"]), ("raw1", carrier, True))
         self.assertTrue(body["http_direct_upload"])
+        self.assertEqual(body["cdn_download_mode"], "stream" if carrier == "http" else "chunked")
         self.assertEqual((body["port"], body["edge_ip"]), ("25303", edge))
 
     def test_raw_address_menu_aligns_fixed_and_selectable_endpoints(self):

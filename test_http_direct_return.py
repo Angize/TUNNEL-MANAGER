@@ -19,9 +19,9 @@ class HttpDirectReturn(CoreTunnelFixture):
                 self.assertTrue(p.API["create-tunnel"](req)["ok"])
                 link = next(l for l in p.load_links() if l["port"] == req["port"])
                 ref = dict(type="core", id=link["id"])
-                for side, enabled in (("b", True), ("a", True), ("b", False)):
-                    if (side, enabled) != ("b", True):
-                        self.assertTrue(p.API["edit-link"](dict(ref, server_side=side, http_direct_upload=enabled))["ok"])
+                for side, enabled, mode in (("b", True, None), ("a", True, "stream"), ("b", True, "chunked"), ("b", False, None)):
+                    if mode or not enabled:
+                        self.assertTrue(p.API["edit-link"](dict(ref, server_side=side, http_direct_upload=enabled, cdn_download_mode=mode))["ok"])
                     path = p._direction_path(p.get_link(link["id"]))
                     direct_a = (side == "a") != enabled
                     self.assertEqual(path["a_carrier"], carrier.upper() + (" · مستقیم" if direct_a else " · CDN"))
@@ -30,6 +30,9 @@ class HttpDirectReturn(CoreTunnelFixture):
                     for nid in ("ir", "de"):
                         for body in (initial[nid], self.sent[nid]):
                             self.assertEqual(body.get("cdn_carrier", "ws"), carrier)
+                            expected = (mode or ("chunked" if carrier == "http" else "stream")) if enabled else None
+                            self.assertEqual(body.get("cdn_download_mode"), expected)
+                            self.assertEqual(p.get_link(link["id"]).get("cdn_download_mode"), expected)
                             self.assertTrue(body["http_direct_return"])
                             self.assertEqual(bool(body.get("http_direct_upload")), enabled)
 
