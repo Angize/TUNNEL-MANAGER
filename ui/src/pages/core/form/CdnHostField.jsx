@@ -8,7 +8,8 @@ import ZoneNotes from './ZoneNotes.jsx'
 import CleanEdges, { edgeRow } from './CleanEdges.jsx'
 import { gsap, reducedMotion } from '../../../lib/motion.js'
 import { LTR_TEXT } from '../../../lib/form.js'
-import { cdnSingle, edgeFits, edgePort, hasCdnKey, providerName } from '../../../lib/cdn.js'
+import { cdnSingle, edgeFits, hasCdnKey, providerName } from '../../../lib/cdn.js'
+import { singleCfEdgeError } from './validate.js'
 import { T, TF } from '../../../i18n/fa.js'
 import { useUiConfig } from '../../../state/UiConfigContext.jsx'
 
@@ -72,7 +73,7 @@ function EdgePick({ form, patch, edges, managed }) {
   const { enums } = useUiConfig()
   const tls = !!form.WsTls
   const auto = managed && form.cdnEdgeAuto
-  const port = edgePort(form.wsEdge.trim())
+  const portError = managed && singleCfEdgeError(form)
   const items = (managed ? [{ v: 'host', label: T('edge_same'), sub: T('edge_same_d') }] : []).concat(
     (edges || []).filter((e) => edgeFits(e, tls, enums.edge_ports)).map(edgeRow)
   )
@@ -119,8 +120,8 @@ function EdgePick({ form, patch, edges, managed }) {
           </div>
         )}
       </Field>
-      {managed && form.cdnOwner === 'cf' && tls && !form.DirectReturn && !auto && port && port !== 443 ? (
-        <WarnCap tone="gold" text={T('cdn_cf_443')} />
+      {portError ? (
+        <WarnCap tone="gold" text={portError} />
       ) : null}
     </div>
   )

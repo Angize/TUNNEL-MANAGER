@@ -136,6 +136,18 @@ export function poolOwners(pool, owners) {
   return { owned, provs, mixed, groupOf }
 }
 
+export function cfEdgePortError(form, pool = false) {
+  if (form.Cdn === 'grpc') return T('cdn_grpc_443')
+  if (form.DirectReturn) return ''
+  return T(pool ? 'cdn_pool_443' : 'cdn_cf_443')
+}
+
+export function singleCfEdgeError(form) {
+  if (form.cdnOwner !== 'cf' || !form.WsTls || form.cdnEdgeAuto) return ''
+  const port = edgePort(form.wsEdge.trim())
+  return port && port !== 443 ? cfEdgePortError(form) : ''
+}
+
 export function poolCaps(form, owners) {
   const pool = form.pool
   const { provs, mixed, groupOf } = poolOwners(pool, owners)
@@ -149,7 +161,8 @@ export function poolCaps(form, owners) {
     if (manual) caps.push({ text: TF('pool_mixed_manual', { h: manual }) })
   }
   const off443 = pool.ip.some((v) => (!mixed || groupOf(v) === 'cf') && edgePort(v) !== 443)
-  if (!form.DirectReturn && provs.includes('cf') && off443) caps.push({ text: T('cdn_pool_443'), tone: 'gold' })
+  const portError = provs.includes('cf') && off443 && cfEdgePortError(form, true)
+  if (portError) caps.push({ text: portError, tone: 'gold' })
   if (form.Ech && provs.includes('ar')) caps.push({ text: T('cdn_pool_ech_ar') })
   if (pool.ip.length > POOL_MAX || pool.sni.length > POOL_MAX) {
     caps.push({ text: TF('pool_too_big', { n: POOL_MAX }) })

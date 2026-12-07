@@ -15,7 +15,7 @@ import {
 } from './HealthRow.jsx'
 import useSecondTick from './useSecondTick.js'
 import { poolRotateItems } from './presets.js'
-import { poolCaps, poolOwners, poolValid } from './validate.js'
+import { cfEdgePortError, poolCaps, poolOwners, poolValid } from './validate.js'
 import { alertBox } from '../../../lib/dialog.js'
 import { toast } from '../../../lib/toast.js'
 import { T, TF } from '../../../i18n/fa.js'
@@ -105,7 +105,7 @@ export default function WsPool({ form, enums, live, edges, keys, owners, serverI
   useEffect(() => {
     if (groups !== JSON.stringify(pool.ipCdn)) patch({ pool: { ...pool, ipCdn: JSON.parse(groups) } })
   }, [groups, pool, patch])
-  const needs443 = (group) => !form.DirectReturn && (group ? group === 'cf' : cfOwned)
+  const needs443 = (group) => !!cfEdgePortError(form, true) && (group ? group === 'cf' : cfOwned)
   const cleanFor = (group) =>
     tlsEdges(edges, enums.edge_ports).filter((v) => !pool.ip.includes(v) && (!needs443(group) || edgePort(v) === 443))
 

@@ -3314,10 +3314,10 @@ def _tunnel_extra(src):
         _cdn = _cdn_carrier(src, None)
         e["cdn_carrier"] = _cdn
         e.update(_cdn_shape_fields(src, None, _cdn))
-        if src.get("http_direct_return"):
-            e["http_direct_return"] = True
-            if src.get("http_direct_upload"):
-                e["http_direct_upload"] = True
+    if src.get("http_direct_return"):
+        e["http_direct_return"] = True
+        if src.get("http_direct_upload"):
+            e["http_direct_upload"] = True
     if src.get("ech"):
         host = src.get("ws_host")
         if host:
@@ -7453,10 +7453,10 @@ def _core_extra(d, cur, a_ip, b_ip, a_ips, b_ips, new=False, ech_later=False):
             ce["raw_facade"] = True
     if transport == "ws":
         ce.update(_ws_fields(d, cur, ech_later))
-        split_ok = ce.get("cdn_carrier") == "http" and ce.get("ws_tls") and not (ce.get("self_ech") or ce.get("edges"))
+        split_ok = ce.get("ws_tls") and not (ce.get("self_ech") or ce.get("edges"))
         if d.get("http_direct_return", split_ok and cur.get("http_direct_return")):
             if not split_ok or cipher == "none":
-                raise Bad("bad_http_direct_return", "مسیر مستقیم به پروفایل HTTP، رمزنگاری تونل و اتصال امن به لبهٔ CDN نیاز دارد.")
+                raise Bad("bad_http_direct_return", "مسیر مستقیم به رمزنگاری تونل و اتصال امن به لبهٔ CDN نیاز دارد.")
             ce["http_direct_return"] = True
             if d.get("http_direct_upload", cur.get("http_direct_upload")):
                 ce["http_direct_upload"] = True
@@ -10117,7 +10117,7 @@ def _direction_path(link):
     family = (link.get("cdn_carrier") or link.get("transport")) if link["type"] == "core" else link["type"]
     a_carrier = b_carrier = family.upper()
     if link.get("http_direct_return"):
-        direct, cdn = "HTTP · مستقیم", "HTTP · CDN"
+        direct, cdn = family.upper() + " · مستقیم", family.upper() + " · CDN"
         direct_from_a = _srv_is_a(link) != bool(link.get("http_direct_upload"))
         a_carrier, b_carrier = (direct, cdn) if direct_from_a else (cdn, direct)
     if family == "raw":
@@ -11345,13 +11345,15 @@ def _cdn_prepare(d, L):
 def _cdn_check(wants, extra, srv_ip, lid):
     if not wants:
         return
-    if extra.get("ws_tls") and not extra.get("http_direct_return") and any(w["provider"] == "cf" for w in wants):
+    if extra.get("ws_tls") and (not extra.get("http_direct_return") or extra.get("cdn_carrier") == "grpc") and any(w["provider"] == "cf" for w in wants):
         groups = extra.get("ws_edge_ip_groups") or {}
         for edge in extra.get("ws_edge_ips") or [extra.get("edge_ip")]:
             if groups.get(edge, "cf") != "cf":
                 continue
             _h, sep, p = str(edge or "").rpartition(":")
             if sep and p.isdigit() and int(p) != 443:
+                if extra.get("cdn_carrier") == "grpc":
+                    raise Bad("cdn_cf_443", "برای اتصال gRPC به لبهٔ کلودفلر، پورت ۴۴۳ را انتخاب کنید.")
                 raise Bad("cdn_cf_443", "با کلودفلر، wss فقط روی پورتِ لبهٔ 443 کار می‌کند؛ Flexible روی {0} به Full برمی‌گردد و تونل بالا نمی‌آید",
                           "with Cloudflare, wss works only on edge port 443; Flexible falls back to Full on {0} and the tunnel never comes up",
                           p)
