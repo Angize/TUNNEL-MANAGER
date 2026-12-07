@@ -178,7 +178,7 @@ const TUNNEL_FIELDS = [
   ['ech_proxy_id', 0, S, 'id of that proxy'],
   ['self_ech', 0, B, 'self-hosted ECH on the ws transport (cdn_carrier ws or http, not grpc): TLS and ECH end on the server itself and the client dials the server IP directly; ws_host is the inner name on the server certificate; the panel turns ws_tls on and makes the ECH key and certificate; needs ech_public; not with ech, ws_pool, edge_ip or edges'],
   ['ech_public', 0, S, 'with self_ech: the public decoy domain that goes on the wire in the clear (for example www.google.com); a valid domain different from ws_host; on an edit, not sent = keep the stored one'],
-  ['http_up_workers', 0, N, 'http carrier: number of upload channels (1 to 16)'],
+  ['http_up_workers', 0, N, 'تعداد درخواست‌های هم‌زمان آپلود در حامل HTTP (۱ تا ۹۶)'],
   ['http_up_batch_kb', 0, N, 'http carrier: batch size in KB (8 to 512)'],
   ['http_up_rate', 0, N, 'http carrier: upload POSTs per second (0 to 1000; 0 = unpaced)'],
   ['http_streams', 0, N, 'http and grpc carriers: number of streams (1 to 16)'],
