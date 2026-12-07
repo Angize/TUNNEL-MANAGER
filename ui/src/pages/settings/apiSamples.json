@@ -620,7 +620,7 @@
     "http_shape": {
      "http_up_workers": {
       "lo": 1,
-      "hi": 16,
+      "hi": 96,
       "d": 8
      },
      "http_up_batch_kb": {

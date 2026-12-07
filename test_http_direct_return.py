@@ -62,6 +62,23 @@ class HttpDirectReturn(CoreTunnelFixture):
         path = p._direction_path(link)
         self.assertEqual((path["a_carrier"], path["b_carrier"]), ("HTTP · مستقیم", "HTTP · CDN"))
 
+    def test_parallel_upload_limit_survives_create_edit_and_rebuild(self):
+        req = dict(type="core", a_node="ir", b_node="de", a_ip=self.ips["ir"][0], b_ip=self.ips["de"][0],
+                   transport="ws", cdn_carrier="http", http_direct_return=True, ws_tls=True, port=25303,
+                   ws_host="cdn.example.org", edge_ip="203.0.113.10", ws_path="/test", id=1, server_side="a",
+                   http_up_workers=96)
+        self.assertTrue(p.API["create-tunnel"](req)["ok"])
+        link, = p.load_links()
+        ref = dict(type="core", id=link["id"])
+        self.assertEqual(self.sent["de"]["http_up_workers"], 96)
+        self.assertTrue(p.API["edit-link"](dict(ref, http_up_workers=95))["ok"])
+        self.assertEqual(self.sent["de"]["http_up_workers"], 95)
+        self.sent.clear()
+        self.assertTrue(p.API["rebuild-link"](ref)["ok"])
+        self.assertEqual(self.sent["de"]["http_up_workers"], 95)
+        with self.assertRaises(p.Bad):
+            p.API["edit-link"](dict(ref, http_up_workers=97))
+
     def test_save_maintains_one_tunnel_and_rebuilds_both_roles(self):
         req = dict(type="core", a_node="ir", b_node="de", a_ip=self.ips["ir"][0], b_ip=self.ips["de"][0],
                    transport="ws", cdn_carrier="http", http_direct_return=True, ws_tls=True, port=25303,

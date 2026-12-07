@@ -3199,7 +3199,7 @@ def _apply_probe_tuning(*bodies):
         b["probe_min_pct"] = tn["probe_min_pct"]
 
 
-HTTP_SHAPE = {"http_up_workers": (1, 16, 8), "http_up_batch_kb": (8, 512, 512),
+HTTP_SHAPE = {"http_up_workers": (1, 96, 8), "http_up_batch_kb": (8, 512, 512),
               "http_up_rate": (0, 1000, 0), "http_streams": (1, 16, 1)}
 HTTP_SHAPE_GRPC = ("http_streams",)
 
