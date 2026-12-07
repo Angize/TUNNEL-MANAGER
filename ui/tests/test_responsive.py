@@ -865,6 +865,42 @@ class ResponsivePanel(unittest.TestCase):
         self.assertEqual([posted[0][k] for k in ("id", "raw_profile", "raw_profile_down", "a_ip", "a_raw_down_ip", "b_raw_down_ip")],
                          ["raw1", "ah", "esp", ips["1"][0], ips["1"][1], ips["2"][1]])
 
+    def test_direct_send_options_expand_and_collapse_in_place(self):
+        self.resize(390, 844)
+        editor, _ = self.open_core_editor({"1": ["192.0.2.1"], "2": ["198.51.100.2"]},
+                                          {"1": "DE01", "2": "SHATEL"}, transport="ws", cdn_carrier="ws")
+        toggle = editor.get_by_role("switch", name="ارسال مستقیم در یک جهت")
+        sender = editor.get_by_role("radiogroup", name="فرستندهٔ مسیر مستقیم")
+        workers = editor.locator(".wksec:visible").element_handle()
+        toggle.scroll_into_view_if_needed()
+
+        def check_motion(control, expands, animated):
+            heights = control.evaluate("""async (control, [toggle, workers]) => {
+                const gap = () => workers.getBoundingClientRect().top - toggle.getBoundingClientRect().bottom
+                const samples = [gap()]
+                control.click()
+                const start = performance.now()
+                do {
+                    await new Promise(requestAnimationFrame)
+                    samples.push(gap())
+                } while (performance.now() - start < 550)
+                return samples
+            }""", [toggle.element_handle(), workers])
+            first, last = heights[0], heights[-1]
+            self.assertGreater((last - first) if expands else (first - last), 20)
+            low, high = sorted((first, last))
+            self.assertEqual(any(low + 2 < h < high - 2 for h in heights), animated)
+
+        for preference in ("no-preference", "reduce"):
+            with self.subTest(preference=preference):
+                self.page.emulate_media(reduced_motion=preference)
+                animated = preference == "no-preference"
+                check_motion(toggle, True, animated)
+                check_motion(sender.get_by_role("radio", name="DE01 مستقیم به SHATEL"), False, animated)
+                check_motion(sender.get_by_role("radio", name="SHATEL مستقیم به DE01"), True, animated)
+                check_motion(toggle, False, animated)
+                expect(sender).to_have_count(0)
+
     def test_http_split_switch_submits_one_tunnel_with_named_directions(self):
         self.check_split_sender("http", 2053)
 

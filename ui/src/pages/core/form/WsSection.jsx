@@ -99,24 +99,20 @@ function Ws({ form, cfg, sides, live, cdnKeys, cdnOwners, serverIp, onCdnMade, p
           <SwitchRow on={form.DirectReturn} title="ارسال مستقیم در یک جهت"
             note="ترافیک جهت برگشت از شبکهٔ توزیع محتوا می‌گذرد."
             onToggle={() => patch({ DirectReturn: !form.DirectReturn })} />
-          {form.DirectReturn && (
-            <div>
-              <label>فرستندهٔ مسیر مستقیم</label>
-              <Seg2 label="فرستندهٔ مسیر مستقیم">
-                <SegOpt on={form.DirectUpload} title={client} sub={`مستقیم به ${server}`} onClick={() => patch({ DirectUpload: true })} />
-                <SegOpt on={!form.DirectUpload} title={server} sub={`مستقیم به ${client}`} onClick={() => patch({ DirectUpload: false })} />
+          <Reveal show={form.DirectReturn}>
+            <label>فرستندهٔ مسیر مستقیم</label>
+            <Seg2 label="فرستندهٔ مسیر مستقیم">
+              <SegOpt on={form.DirectUpload} title={client} sub={`مستقیم به ${server}`} onClick={() => patch({ DirectUpload: true })} />
+              <SegOpt on={!form.DirectUpload} title={server} sub={`مستقیم به ${client}`} onClick={() => patch({ DirectUpload: false })} />
+            </Seg2>
+            <Reveal show={form.DirectUpload}>
+              <label>روش دانلود از شبکهٔ توزیع محتوا</label>
+              <Seg2 label="روش دانلود از شبکهٔ توزیع محتوا">
+                <SegOpt on={cdnDownloadMode(form) === 'stream'} title="اتصال ماندگار" sub="دریافت روی جریان باز" onClick={() => patch({ DownloadMode: 'stream' })} />
+                <SegOpt on={cdnDownloadMode(form) === 'chunked'} title="تکه‌ای و موازی" sub="دریافت دوبارهٔ بخش‌های ناقص" onClick={() => patch({ DownloadMode: 'chunked' })} />
               </Seg2>
-              {form.DirectUpload && (
-                <div>
-                  <label>روش دانلود از شبکهٔ توزیع محتوا</label>
-                  <Seg2 label="روش دانلود از شبکهٔ توزیع محتوا">
-                    <SegOpt on={cdnDownloadMode(form) === 'stream'} title="اتصال ماندگار" sub="دریافت روی جریان باز" onClick={() => patch({ DownloadMode: 'stream' })} />
-                    <SegOpt on={cdnDownloadMode(form) === 'chunked'} title="تکه‌ای و موازی" sub="دریافت دوبارهٔ بخش‌های ناقص" onClick={() => patch({ DownloadMode: 'chunked' })} />
-                  </Seg2>
-                </div>
-              )}
-            </div>
-          )}
+            </Reveal>
+          </Reveal>
         </>
       )}
       <WorkersSection form={form} cfg={cfg} sides={sides} patch={patch} />
