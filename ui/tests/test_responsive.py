@@ -894,7 +894,9 @@ class ResponsivePanel(unittest.TestCase):
                 const s = getComputedStyle(el)
                 return [s.fontFamily, s.fontSize, s.fontWeight, s.lineHeight, s.letterSpacing]
             }""")
-        heading = typography(editor.get_by_text(carrier_title, exact=True))
+        carrier_label = editor.get_by_text(carrier_title, exact=True)
+        heading = typography(carrier_label)
+        label_color = carrier_label.evaluate("e => getComputedStyle(e).color")
         carrier_options = editor.get_by_role("radiogroup", name=carrier_title)
         option = typography(carrier_options.get_by_text("http", exact=True))
         cards = editor.locator(".cdn-paths > fieldset")
@@ -903,6 +905,7 @@ class ResponsivePanel(unittest.TestCase):
             legend = card.locator("legend")
             expect(legend).to_have_text(title)
             self.assertEqual(typography(legend), heading)
+            self.assertEqual(legend.evaluate("e => getComputedStyle(e).color"), label_color)
             self.assertEqual(card.evaluate("e => getComputedStyle(e).borderTopStyle"), "solid")
         for group, choice in ((up, "مستقیم"), (down, "CDN"), (down_method, "تکه‌ای و موازی")):
             self.assertEqual(typography(group.get_by_text(choice, exact=True)), option)

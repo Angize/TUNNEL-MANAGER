@@ -1,11 +1,11 @@
 label,
 .cdn-path-choice legend {
   font-size: 12px;
+  color: var(--sub);
 }
 
 label {
   display: block;
-  color: var(--sub);
   margin: 13px 2px 6px;
 }
 
