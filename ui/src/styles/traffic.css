@@ -35,8 +35,10 @@
   gap: 6px;
 }
 
-.ltraf .tot .iso {
+.ltraf .tot .iso,
+.tf-fig .tot.iso {
   display: inline-flex;
+  flex-direction: row-reverse;
   gap: 9px;
 }
 
