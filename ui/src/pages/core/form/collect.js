@@ -1,5 +1,5 @@
 import { T } from '../../../i18n/fa.js'
-import { cdnSingle, edgePort, labelOf } from '../../../lib/cdn.js'
+import { cdnSingle, labelOf } from '../../../lib/cdn.js'
 import {
   bandOn,
   cdnShapeApplies,
@@ -26,6 +26,7 @@ import {
   intOf,
   limitErr,
   poolCaps,
+  singleCfEdgeError,
   portErr,
   portTriesRangeErr,
   rawProtoErr,
@@ -263,10 +264,8 @@ export function cdnCollect(form, link, body) {
     return ''
   }
   if (form.Ech && form.cdnOwner !== 'cf') return T('cdn_ech_cf_only')
-  if (form.cdnOwner === 'cf' && form.WsTls && !form.DirectReturn && !form.cdnEdgeAuto) {
-    const port = edgePort(form.wsEdge.trim())
-    if (port && port !== 443) return T('cdn_cf_443')
-  }
+  const portError = singleCfEdgeError(form)
+  if (portError) return portError
   if (link && link.cdn && link.cdn.host === form.wsHost) return ''
   body.cdn = { provider: form.cdnOwner, zone: form.cdnZone, label: labelOf(form.wsHost, form.cdnZone) }
   return ''

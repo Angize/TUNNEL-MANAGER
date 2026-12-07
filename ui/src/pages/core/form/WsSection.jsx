@@ -17,13 +17,14 @@ import { LTR_TEXT, rangeLabel } from '../../../lib/form.js'
 function Shape({ form, enums, patch }) {
   const shape = cdnShape(enums)
   const uploadOnly = form.Cdn === 'http'
+  const label = T('cdn_shape_lbl') + ' ' + (uploadOnly ? 'HTTP' : 'gRPC')
 
   return (
     <div style={{ marginBottom: 8 }}>
-      <label>{T('cdn_shape_lbl')}</label>
+      <label>{label}</label>
       <div
         role="group"
-        aria-label={T('cdn_shape_lbl')}
+        aria-label={label}
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))',

@@ -866,12 +866,22 @@ class ResponsivePanel(unittest.TestCase):
                          ["raw1", "ah", "esp", ips["1"][0], ips["1"][1], ips["2"][1]])
 
     def test_http_split_switch_submits_one_tunnel_with_named_directions(self):
+        self.check_split_sender("http", 2053)
+
+    def test_ws_split_switch_submits_named_sender(self):
+        self.check_split_sender("ws", 2053)
+
+    def test_grpc_split_switch_submits_named_sender(self):
+        self.check_split_sender("grpc", 443)
+
+    def check_split_sender(self, carrier, port):
+        edge = f"203.0.113.1:{port}"
         self.resize(390, 844)
         endpoints = {"1": ["192.0.2.1"], "2": ["198.51.100.2"]}
         editor, posted = self.open_core_editor(endpoints, {"1": "DE01", "2": "SHATEL"}, transport="ws",
-                                              cdn_carrier="http", ws_tls=True, ws_host="cdn.example.org",
+                                              cdn_carrier=carrier, ws_tls=True, ws_host="cdn.example.org",
                                               cdn=dict(provider="cf", zone="example.org", host="cdn.example.org", port=25303, tls=True),
-                                              edge_ip="203.0.113.1:2053", ws_path="/carrier", port=25303)
+                                              edge_ip=edge, ws_path="/carrier", port=25303)
         toggle = editor.get_by_role("switch", name="ارسال مستقیم در یک جهت")
         expect(toggle).not_to_be_checked()
         toggle.focus()
@@ -881,15 +891,15 @@ class ResponsivePanel(unittest.TestCase):
         client = group.get_by_role("radio", name="SHATEL مستقیم به DE01")
         server = group.get_by_role("radio", name="DE01 مستقیم به SHATEL")
         expect(client).to_be_checked()
-        shape = editor.get_by_role("group", name="شکلِ حاملِ http", exact=True)
-        expect(shape).not_to_be_visible()
+        shape = editor.get_by_role("group", name="تنظیمات جریان " + ("gRPC" if carrier == "grpc" else "HTTP"), exact=True)
+        expect(shape).to_be_visible(visible=carrier == "grpc")
         server.click()
         expect(server).to_be_checked()
-        expect(shape).to_be_visible()
+        expect(shape).to_be_visible(visible=carrier != "ws")
         client.focus()
         client.press("Space")
         expect(client).to_be_checked()
-        expect(shape).not_to_be_visible()
+        expect(shape).to_be_visible(visible=carrier == "grpc")
         self.assertTrue(group.evaluate("(el) => el.scrollWidth <= el.clientWidth"))
         self.assertTrue(toggle.evaluate("(el) => el.scrollWidth <= el.clientWidth"))
         if os.environ.get("TNL_SPLIT_SHOT"):
@@ -898,9 +908,9 @@ class ResponsivePanel(unittest.TestCase):
         with self.page.expect_request("**/api/edit-link"):
             editor.locator(".mfoot .primary").click()
         body, = posted
-        self.assertEqual((body["id"], body["cdn_carrier"], body["http_direct_return"]), ("raw1", "http", True))
+        self.assertEqual((body["id"], body["cdn_carrier"], body["http_direct_return"]), ("raw1", carrier, True))
         self.assertTrue(body["http_direct_upload"])
-        self.assertEqual((body["port"], body["edge_ip"]), ("25303", "203.0.113.1:2053"))
+        self.assertEqual((body["port"], body["edge_ip"]), ("25303", edge))
 
     def test_raw_address_menu_aligns_fixed_and_selectable_endpoints(self):
         self.resize(390, 844)

@@ -125,7 +125,7 @@ export default {
   wsp_ws_m: 'وب‌سوکت',
   wsp_grpc_m: 'استریمِ دوطرفه',
   wsp_http_m: 'GET + POST',
-  cdn_shape_lbl: 'شکلِ حاملِ http',
+  cdn_shape_lbl: 'تنظیمات جریان',
   cdn_upw_lbl: 'کارگرِ آپلود',
   cdn_upkb_lbl: 'اندازهٔ آپلود به KB',
   cdn_uprate_lbl: 'سقفِ POST در ثانیه',

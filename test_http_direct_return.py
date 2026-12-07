@@ -7,29 +7,42 @@ from test_raw_addresses import CoreTunnelFixture
 
 class HttpDirectReturn(CoreTunnelFixture):
     def test_upload_sender_survives_create_edit_rebuild_and_role_swap(self):
-        for pool in (False, True):
-            req = dict(type="core", a_node="ir", b_node="de", a_ip=self.ips["ir"][0], b_ip=self.ips["de"][0],
-                       id=2 if pool else 1, server_side="b", transport="ws", cdn_carrier="http", ws_tls=True,
-                       port=25303 + int(pool), ws_host="cdn.example.org", edge_ip="203.0.113.20:443",
-                       http_direct_return=True, http_direct_upload=True)
-            if pool:
-                req.update(ws_pool=True, ws_edge_ips=["203.0.113.20:443", "203.0.113.21:443"],
-                           ws_edge_snis=["cdn.example.org"])
-            self.assertTrue(p.API["create-tunnel"](req)["ok"])
-            link = next(l for l in p.load_links() if l["port"] == req["port"])
-            ref = dict(type="core", id=link["id"])
-            for side, enabled in (("b", True), ("a", True), ("b", False)):
-                if (side, enabled) != ("b", True):
-                    self.assertTrue(p.API["edit-link"](dict(ref, server_side=side, http_direct_upload=enabled))["ok"])
-                path = p._direction_path(p.get_link(link["id"]))
-                direct_a = (side == "a") != enabled
-                self.assertEqual(path["a_carrier"], "HTTP · مستقیم" if direct_a else "HTTP · CDN")
-                initial = deepcopy(self.sent)
-                self.assertTrue(p.API["rebuild-link"](ref)["ok"])
-                for nid in ("ir", "de"):
-                    for body in (initial[nid], self.sent[nid]):
-                        self.assertTrue(body["http_direct_return"])
-                        self.assertEqual(bool(body.get("http_direct_upload")), enabled)
+        for index, carrier in enumerate(("http", "ws", "grpc")):
+            for pool in (False, True):
+                req = dict(type="core", a_node="ir", b_node="de", a_ip=self.ips["ir"][0], b_ip=self.ips["de"][0],
+                           id=1 + index * 2 + int(pool), server_side="b", transport="ws", cdn_carrier=carrier, ws_tls=True,
+                           port=25303 + index * 2 + int(pool), ws_host="cdn.example.org", edge_ip="203.0.113.20:443",
+                           http_direct_return=True, http_direct_upload=True)
+                if pool:
+                    req.update(ws_pool=True, ws_edge_ips=["203.0.113.20:443", "203.0.113.21:443"],
+                               ws_edge_snis=["cdn.example.org"])
+                self.assertTrue(p.API["create-tunnel"](req)["ok"])
+                link = next(l for l in p.load_links() if l["port"] == req["port"])
+                ref = dict(type="core", id=link["id"])
+                for side, enabled in (("b", True), ("a", True), ("b", False)):
+                    if (side, enabled) != ("b", True):
+                        self.assertTrue(p.API["edit-link"](dict(ref, server_side=side, http_direct_upload=enabled))["ok"])
+                    path = p._direction_path(p.get_link(link["id"]))
+                    direct_a = (side == "a") != enabled
+                    self.assertEqual(path["a_carrier"], carrier.upper() + (" · مستقیم" if direct_a else " · CDN"))
+                    initial = deepcopy(self.sent)
+                    self.assertTrue(p.API["rebuild-link"](ref)["ok"])
+                    for nid in ("ir", "de"):
+                        for body in (initial[nid], self.sent[nid]):
+                            self.assertEqual(body.get("cdn_carrier", "ws"), carrier)
+                            self.assertTrue(body["http_direct_return"])
+                            self.assertEqual(bool(body.get("http_direct_upload")), enabled)
+
+    def test_managed_grpc_split_checks_each_cloudflare_edge_port(self):
+        edges = ["203.0.113.1:443", "203.0.113.2:2053"]
+        extra = dict(cdn_carrier="grpc", ws_tls=True, http_direct_return=True, ws_edge_ips=edges)
+        wants = [dict(provider="cf", host="edge.example.org")]
+        with patch.object(p, "_cdn_host_user", return_value=None):
+            with self.assertRaises(p.Bad):
+                p._cdn_check(wants, extra, "8.8.8.8", None)
+            for carrier in ("ws", "http"):
+                p._cdn_check(wants, dict(extra, cdn_carrier=carrier), "8.8.8.8", None)
+            p._cdn_check(wants, dict(extra, ws_edge_ip_groups={edges[1]: "ar"}), "8.8.8.8", None)
 
     def test_pool_preserves_the_direct_origin_through_rebuild(self):
         ips = ["203.0.113.1:443", "203.0.113.2:443"]
@@ -68,8 +81,8 @@ class HttpDirectReturn(CoreTunnelFixture):
             p.API["edit-link"](dict(type="core", id=link["id"], cipher="none"))
         for change in (dict(http_direct_return=False), dict(http_direct_return=True), dict(cdn_carrier="ws")):
             p.API["edit-link"](dict(type="core", id=link["id"], **change))
-            self.assertEqual(bool(p.get_link(link["id"]).get("http_direct_return")), change.get("http_direct_return", False))
-            self.assertEqual(bool(self.sent["ir"].get("http_direct_return")), change.get("http_direct_return", False))
+            self.assertEqual(bool(p.get_link(link["id"]).get("http_direct_return")), change.get("http_direct_return", True))
+            self.assertEqual(bool(self.sent["ir"].get("http_direct_return")), change.get("http_direct_return", True))
 
     def test_managed_split_moves_only_its_host_to_full_and_reconciles_origin_port(self):
         host, other, zone = "split.example.org", "web.example.org", "example.org"

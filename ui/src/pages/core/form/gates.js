@@ -73,12 +73,12 @@ export function dsTtlUsed(form) {
 }
 
 export function cdnShapeOn(form) {
-  if (directReturnAvailable(form) && form.DirectReturn && form.DirectUpload) return false
+  if (form.Cdn === 'http' && directReturnAvailable(form) && form.DirectReturn && form.DirectUpload) return false
   return form.Tr === 'ws' && (form.Cdn === 'http' || form.Cdn === 'grpc')
 }
 
 export function directReturnAvailable(form) {
-  return form.Tr === 'ws' && form.Cdn === 'http' && !form.EdgeOn && !form.SelfEch
+  return form.Tr === 'ws' && !form.EdgeOn && !form.SelfEch
 }
 
 export function cdnShapeApplies(field, cdn, enums) {
