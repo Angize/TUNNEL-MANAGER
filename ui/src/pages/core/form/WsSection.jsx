@@ -8,7 +8,7 @@ import WorkersSection from './WorkersSection.jsx'
 import WsPool from './WsPool.jsx'
 import CdnHostField from './CdnHostField.jsx'
 import { cdnAuto } from '../../../lib/cdn.js'
-import { cdnPathOff, cdnShapeApplies, cdnShapeOn, directReturnAvailable } from './gates.js'
+import { cdnDownloadMode, cdnPathOff, cdnShapeApplies, cdnShapeOn, directReturnAvailable } from './gates.js'
 import { CDN_FIELD_NAMES, cdnLabel, cdnShape, wsProfiles } from './presets.js'
 import { cdnShapeErr } from './validate.js'
 import { T } from '../../../i18n/fa.js'
@@ -106,6 +106,15 @@ function Ws({ form, cfg, sides, live, cdnKeys, cdnOwners, serverIp, onCdnMade, p
                 <SegOpt on={form.DirectUpload} title={client} sub={`مستقیم به ${server}`} onClick={() => patch({ DirectUpload: true })} />
                 <SegOpt on={!form.DirectUpload} title={server} sub={`مستقیم به ${client}`} onClick={() => patch({ DirectUpload: false })} />
               </Seg2>
+              {form.DirectUpload && (
+                <div>
+                  <label>روش دانلود از شبکهٔ توزیع محتوا</label>
+                  <Seg2 label="روش دانلود از شبکهٔ توزیع محتوا">
+                    <SegOpt on={cdnDownloadMode(form) === 'stream'} title="اتصال ماندگار" sub="دریافت روی جریان باز" onClick={() => patch({ DownloadMode: 'stream' })} />
+                    <SegOpt on={cdnDownloadMode(form) === 'chunked'} title="تکه‌ای و موازی" sub="دریافت دوبارهٔ بخش‌های ناقص" onClick={() => patch({ DownloadMode: 'chunked' })} />
+                  </Seg2>
+                </div>
+              )}
             </div>
           )}
         </>
