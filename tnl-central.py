@@ -14018,6 +14018,8 @@ class Operations:
             state = "run"
         out = {k: v for k, v in job.items() if k not in ("rows", "order", "observed")}
         out.update(state=state, counts=counts, current=current, total=len(job["rows"]))
+        if not details:
+            out["names"] = list(dict.fromkeys(r["name"] for r in job["rows"].values()))
         if job["ended"] or not job.get("observed") and not counts["wait"]:
             out["controls"] = []
         if details:

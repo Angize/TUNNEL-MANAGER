@@ -127,6 +127,7 @@ export default function OperationsPage({ onNavigate }) {
   const [failure, setFailure] = useState('')
   const [retry, setRetry] = useState(0)
   const [limit, setLimit] = useState(50)
+  const [query, setQuery] = useState('')
   const [clearing, setClearing] = useState(false)
   const heading = useRef(null)
   useEffect(() => {
@@ -158,17 +159,20 @@ export default function OperationsPage({ onNavigate }) {
     {detail?.id === id ? <TaskDetails key={id} job={detail} onBack={back} onNavigate={onNavigate} />
       : <section className="op-page"><button className="op-back" onClick={back}>بازگشت به عملیات</button>{!failure && <p>در حال دریافت جزئیات…</p>}</section>}
   </div>
-  const list = jobs.filter(j => j.state === tab)
+  const needle = query.trim().toLowerCase()
+  const matching = jobs.filter(j => !needle || [operationInfo(j).title, j.target, j.current, ...(j.names || [])].some(s => s?.toLowerCase().includes(needle)))
+  const list = matching.filter(j => j.state === tab)
   const counts = { run: 0, wait: 0, done: 0 }
-  for (const job of jobs) counts[job.state]++
+  for (const job of matching) counts[job.state]++
   return <section className="op-page op-focus" ref={heading} tabIndex={-1}>
     <button className="op-back" onClick={() => onNavigate(getLS('tnl_operations_from') || 'overview')}><Icon name="back" />بازگشت به پنل</button>
     <h1><Icon name="queue" />عملیات</h1>
     <div className="tbtnrow">
-      <button type="button" className="ghost tone tone-del" disabled={clearing || !counts.done} onClick={clearFinished}>
+      <button type="button" className="ghost tone tone-del" disabled={clearing || !jobs.some(j => j.state === 'done')} onClick={clearFinished}>
         {clearing ? <span className="bspin ink sm" /> : <Icon name="trash" />}پاک‌کردن تاریخچه
       </button>
     </div>
+    <div className="toolbar"><SearchField type="search" value={query} placeholder="جستجوی عملیات، نود یا تونل…" onValueChange={v => { setQuery(v); setLimit(50) }} /></div>
     <div className="lseg op-tabs" role="group" aria-label="وضعیت عملیات">{Object.entries(tabs).map(([v, t]) =>
       <button key={v} className={tab === v ? 'on' : ''} aria-pressed={tab === v} onClick={() => { setTab(v); setLimit(50) }}>{t}<i>{formatNumber(counts[v])}</i></button>)}</div>
     {error && <p className="flderr" role="alert">{error} <button onClick={refresh}>تلاش دوباره</button></p>}
@@ -176,7 +180,7 @@ export default function OperationsPage({ onNavigate }) {
       <Summary job={job} /><span className="op-foot"><span>{job.current ? <>در حال اجرا روی <bdi>{job.current}</bdi>{job.counts.run > 1 && <> و {formatNumber(job.counts.run - 1)} مورد دیگر</>}</> :
         fmtDay(job.created * 1000) + '، ' + fmtClock(job.created * 1000)}</span><b>جزئیات <Icon name="back" /></b></span>
     </button>)}
-    {!error && !list.length && <p className="card empty muted">{version ? 'عملیاتی در این بخش نیست.' : 'در حال دریافت عملیات…'}</p>}
+    {!error && !list.length && <p className="card empty muted">{version ? needle ? 'عملیاتی با این عبارت در این بخش پیدا نشد.' : 'عملیاتی در این بخش نیست.' : 'در حال دریافت عملیات…'}</p>}
     {list.length > limit && <button className="ghost" onClick={() => setLimit(limit + 50)}>نمایش بیشتر</button>}
   </section>
 }

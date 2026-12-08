@@ -2151,6 +2151,25 @@ class ResponsivePanel(unittest.TestCase):
         expect(page.locator("#view .empty")).to_be_visible()
         self.assertEqual(page.evaluate("localStorage.getItem('tnl_logs_seen')"), "4-0")
 
+    def test_operation_search_matches_a_group_member_before_loading_details(self):
+        page = self.page
+        h = self.task_engine()
+        rows = [p._operation_row(str(i), "target-" + str(i), "ok") for i in range(12)]
+        h.ops.observe("batch-search", "nodes", "installBatch", rows, True)
+        h.ops.observe("separate", "nodes", "install", [p._operation_row("99", "other", "ok")], True)
+        details = []
+        page.on("request", lambda r: details.append(r.url) if "/api/operations?id=" in r.url else None)
+        page.reload()
+        page.locator(".op-shortcut:visible").click()
+        page.locator(".op-tabs button").last.click()
+        expect(page.locator(".op-link")).to_have_count(2)
+        page.locator(".op-page input[type=search]").fill("target-11")
+        expect(page.locator(".op-link")).to_have_count(1)
+        self.assertEqual(details, [])
+        page.locator(".op-link").click()
+        expect(page.locator(".op-rows")).to_contain_text("target-11")
+        self.assertTrue(details)
+
     def test_save_is_reachable_on_long_api_page_after_resizing(self):
         self.page.locator(".nav .navi").nth(4).click()
         self.page.locator(".lseg:not(.nested) button").first.click()
