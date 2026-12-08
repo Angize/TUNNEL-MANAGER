@@ -1,15 +1,12 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import { GripIcon } from './Grip.jsx'
 import SearchField from './SearchField.jsx'
 import { reorderMode, subscribeReorder, toggleReorder } from '../lib/reorder.js'
 import { latinNumber } from '../lib/num.js'
 import { T } from '../i18n/fa.js'
 
-const DEBOUNCE = 280
-
 export default function Toolbar({ value, placeholder, reorder, onSearch }) {
   const [text, setText] = useState(value || '')
-  const timer = useRef(0)
   const lastValue = useRef(value)
   const sorting = useSyncExternalStore(subscribeReorder, reorderMode)
 
@@ -18,14 +15,10 @@ export default function Toolbar({ value, placeholder, reorder, onSearch }) {
     if ((value || '') !== text.trim()) setText(value || '')
   }
 
-  useEffect(() => () => clearTimeout(timer.current), [])
-
   const change = (raw) => {
     const v = latinNumber(raw)
     setText(v)
-    clearTimeout(timer.current)
-    if (v) timer.current = setTimeout(() => onSearch(v.trim()), DEBOUNCE)
-    else onSearch('')
+    onSearch(v.trim())
   }
 
   return (
