@@ -3,18 +3,34 @@ import Icon from '../../components/Icon.jsx'
 import { ResultBody } from '../../components/CardResult.jsx'
 import diagnosticResult from '../../lib/diagnosticResult.js'
 import Select from '../../components/Select.jsx'
+import SearchField from '../../components/SearchField.jsx'
 import { apiGet } from '../../lib/api.js'
 import { readError } from '../../lib/errors.js'
 import { fmtClock, fmtDay, formatNumber } from '../../lib/num.js'
 import { getLS } from '../../lib/storage.js'
+import { setPageQuery } from '../../lib/pageQuery.js'
+import { openCard } from '../../lib/openCards.js'
 import { useOperations, operationInfo } from '../../state/Operations.jsx'
 import { useOpenTransfer } from '../../state/NodeJobs.jsx'
 import { toast } from '../../lib/toast.js'
+import { confirmBox } from '../../lib/dialog.js'
 import './operations.css'
 
 const tabs = { run: 'در حال اجرا', wait: 'در صف', done: 'پایان‌یافته' }
 const statuses = { run: 'در حال اجرا', wait: 'در صف', ok: 'موفق', fail: 'ناموفق', skip: 'اجرا نشد', unknown: 'نیاز به بررسی' }
 const units = { nodes: 'نود', core: 'تونل', tunnels: 'تونل', proxies: 'پروکسی', directional: 'مسیر' }
+const sections = { nodes: 'نودها', links: 'تونل‌ها', core: 'تونل‌های هسته', tunnels: 'تونل‌های سیستمی', directional: 'مسیرهای جهت‌دار', proxies: 'پروکسی‌ها', 'set-upkeep': 'نگهداری پنل' }
+
+function DestinationLink({ destination, onNavigate }) {
+  const { page, id, name } = destination
+  const label = id ? units[page] + ' ' + name : sections[page]
+  return <button type="button" className="op-row-link" aria-label={'مشاهدهٔ ' + label}
+    onClick={() => onNavigate(page, () => {
+      if (page === 'set-upkeep') return
+      setPageQuery(page, id ? '"' + name + '"' : '')
+      if (id) openCard(page === 'directional' ? 'dir-' + id : id)
+    })}><Icon name="back" /></button>
+}
 
 function badge(job) {
   if (job.attention && !job.ended) return ['wait', 'منتظر انتخاب تونل']
@@ -22,7 +38,7 @@ function badge(job) {
   if (job.state !== 'done') return [job.state, job.stopped ? 'در حال توقف' : tabs[job.state]]
   if (job.counts.unknown) return ['unknown', statuses.unknown]
   if (job.counts.fail) return ['fail', 'پایان با خطا']
-  if (job.counts.skip) return ['skip', 'پایان با موارد اجرا‌نشده']
+  if (job.counts.skip) return ['skip', 'پایان با موارد اجرا نشده']
   return ['ok', 'انجام شد']
 }
 
@@ -83,14 +99,17 @@ function TaskDetails({ job, onBack, onNavigate }) {
       <Select aria-label="فیلتر وضعیت" value={filter} items={[{ v: '', label: 'همهٔ وضعیت‌ها' }, ...Object.entries(statuses).map(([v, label]) => ({ v, label }))]}
         onChange={v => { setFilter(v); setLimit(50) }} />
     </div>
+    <div className="toolbar">
+      <SearchField type="search" value={query} placeholder="جستجوی نام…" aria-label="جستجوی نام"
+        onValueChange={value => { setQuery(value); setLimit(50) }} />
+    </div>
     <div className="card op-card">
-      <input type="search" className="op-search" value={query} placeholder="جستجوی نام…" aria-label="جستجوی نام"
-        onChange={e => { setQuery(e.target.value); setLimit(50) }} />
       <ul className="op-rows">{rows.slice(0, limit).map(r => <li key={r.id}>
         <div className="op-grow"><bdi>{r.name}</bdi>{(job.action === 'ping' || job.action === 'speed') && !['run', 'wait'].includes(r.state)
           ? <div className="op-result"><ResultBody message={diagnosticResult(job.scope, r, job.action)} /></div>
           : r.detail && <small>{r.detail}</small>}</div>
         <span className={'op-state ' + r.state}>{statuses[r.state]}{r.state === 'run' && r.pct > 0 ? ' · ' + formatNumber(r.pct) + '٪' : ''}</span>
+        <DestinationLink destination={r.destination} onNavigate={onNavigate} />
       </li>)}</ul>
       {!rows.length && <p className="muted">موردی پیدا نشد.</p>}
       {rows.length > limit && <button className="ghost" onClick={() => setLimit(limit + 50)}>نمایش بیشتر</button>}
@@ -104,13 +123,14 @@ function detailId() {
 }
 
 export default function OperationsPage({ onNavigate }) {
-  const { jobs, version, open, error, refresh } = useOperations()
+  const { jobs, version, open, error, refresh, clearHistory } = useOperations()
   const [tab, setTab] = useState('run')
   const [id, setId] = useState(detailId)
   const [detail, setDetail] = useState(null)
   const [failure, setFailure] = useState('')
   const [retry, setRetry] = useState(0)
   const [limit, setLimit] = useState(50)
+  const [clearing, setClearing] = useState(false)
   const heading = useRef(null)
   useEffect(() => {
     const changed = () => setId(detailId())
@@ -122,22 +142,38 @@ export default function OperationsPage({ onNavigate }) {
     let alive = true
     apiGet('operations?id=' + encodeURIComponent(id)).then(d => {
       if (alive) { setDetail(d.job); setFailure('') }
-    }).catch(e => { if (alive) setFailure(readError(e)) })
+    }).catch(e => { if (alive) { setDetail(null); setFailure(readError(e)) } })
     return () => { alive = false }
   }, [id, version, retry])
   useEffect(() => { heading.current?.focus(); window.scrollTo(0, 0) }, [id])
-  const list = jobs.filter(j => j.state === tab)
+  async function clearFinished() {
+    if (!await confirmBox('تاریخچه و جزئیات همهٔ عملیات پایان‌یافته پاک شود؟', 'پاک‌کردن تاریخچه')) return
+    setClearing(true)
+    try {
+      await clearHistory()
+      toast('تاریخچهٔ عملیات پایان‌یافته پاک شد.', 'ok')
+    } catch (e) { toast(e.message, 'err') }
+    finally { setClearing(false) }
+  }
   const back = () => { setTab(jobs.find(j => j.id === id)?.state || 'run'); setFailure(''); open() }
   if (id) return <div ref={heading} className="op-focus" tabIndex={-1}>
     {(failure || error) && <p className="flderr" role="alert">{failure || error} <button onClick={() => setRetry(n => n + 1)}>تلاش دوباره</button></p>}
     {detail?.id === id ? <TaskDetails key={id} job={detail} onBack={back} onNavigate={onNavigate} />
       : <section className="op-page"><button className="op-back" onClick={back}>بازگشت به عملیات</button>{!failure && <p>در حال دریافت جزئیات…</p>}</section>}
   </div>
+  const list = jobs.filter(j => j.state === tab)
+  const counts = { run: 0, wait: 0, done: 0 }
+  for (const job of jobs) counts[job.state]++
   return <section className="op-page op-focus" ref={heading} tabIndex={-1}>
     <button className="op-back" onClick={() => onNavigate(getLS('tnl_operations_from') || 'overview')}><Icon name="back" />بازگشت به پنل</button>
     <h1><Icon name="queue" />عملیات</h1>
+    <div className="tbtnrow">
+      <button type="button" className="ghost tone tone-del" disabled={clearing || !counts.done} onClick={clearFinished}>
+        {clearing ? <span className="bspin ink sm" /> : <Icon name="trash" />}پاک‌کردن تاریخچه
+      </button>
+    </div>
     <div className="lseg op-tabs" role="group" aria-label="وضعیت عملیات">{Object.entries(tabs).map(([v, t]) =>
-      <button key={v} className={tab === v ? 'on' : ''} aria-pressed={tab === v} onClick={() => { setTab(v); setLimit(50) }}>{t}<i>{formatNumber(jobs.filter(j => j.state === v).length)}</i></button>)}</div>
+      <button key={v} className={tab === v ? 'on' : ''} aria-pressed={tab === v} onClick={() => { setTab(v); setLimit(50) }}>{t}<i>{formatNumber(counts[v])}</i></button>)}</div>
     {error && <p className="flderr" role="alert">{error} <button onClick={refresh}>تلاش دوباره</button></p>}
     {list.slice(0, limit).map(job => <button key={job.id} className="card op-card op-link" onClick={() => open(job.id)}>
       <Summary job={job} /><span className="op-foot"><span>{job.current ? <>در حال اجرا روی <bdi>{job.current}</bdi>{job.counts.run > 1 && <> و {formatNumber(job.counts.run - 1)} مورد دیگر</>}</> :

@@ -4070,6 +4070,8 @@ def _transfer_ready(jid, node, source, agent_state):
             with store_tx() as t:
                 t.put(_NODES, updated)
             _addr_bump(node["id"])
+    with _install_lock:
+        _install_jobs[jid]["node_id"] = node["id"]
     _install_step(jid, "register", "ok")
     _install_step(jid, "inventory", "run")
     listing = node_call(node, "list", "GET", timeout=30)
@@ -4245,6 +4247,8 @@ def _install_worker_inner(jid, cfg, name, agent_port, pon, pid, source=None):
                                            "a node with IP '{0}' was added meanwhile", cfg["host"]))
             with store_tx() as t:
                 t.put(_NODES, node)
+        with _install_lock:
+            _install_jobs[jid]["node_id"] = node["id"]
         _refresh_cache([node["id"]])
         online = False
         for _ in range(6):
@@ -4252,8 +4256,6 @@ def _install_worker_inner(jid, cfg, name, agent_port, pon, pid, source=None):
                 online = True
                 break
             time.sleep(2)
-        with _install_lock:
-            _install_jobs[jid]["node_id"] = node["id"]
         N = get_node(node["id"])
         if online and N:
             _push_staged_on_add(N)
@@ -4370,16 +4372,17 @@ def _batch_done(b):
 
 def _job_row(j):
     steps = j["steps"]
+    node = {"node_id": j["node_id"]} if j.get("node_id") else {}
     if not j["done"]:
         i = next((i for i, s in enumerate(steps) if s["state"] == "run"), 0)
-        return {"state": "run", "at": i + 1, "step": steps[i]["label"]}
+        return {**node, "state": "run", "at": i + 1, "step": steps[i]["label"]}
     if j["ok"]:
         s = steps[-1]
-        return {"state": "warn" if s["state"] == "warn" else "ok", "at": len(steps), "step": s["label"],
+        return {**node, "state": "warn" if s["state"] == "warn" else "ok", "at": len(steps), "step": s["label"],
                 "detail": s["detail"]}
     i = next((i for i, s in enumerate(steps) if s["state"] == "err"), 0)
     s = steps[i]
-    return {"state": "err", "at": i + 1, "step": s["label"], "detail": s["detail"], "log": s["log"],
+    return {**node, "state": "err", "at": i + 1, "step": s["label"], "detail": s["detail"], "log": s["log"],
             "hostkey": bool(j.get("hostkey"))}
 
 
@@ -13771,6 +13774,30 @@ def _operation_execute(job, row):
     return ("ok" if result.get("ok") else "fail", result.get("error") or result.get("msg") or "", {})
 
 
+def _operation_destination(job, row):
+    page, action, rid = job["scope"], job["action"], row["id"]
+    if action == "stage":
+        return {"page": "set-upkeep"}
+    if page in ("core", "tunnels") or job.get("transferStarted"):
+        rec = get_link(row.get("link_id", rid))
+        if rec:
+            page = "core" if rec["type"] == "core" else "tunnels"
+        elif job.get("transferStarted"):
+            page = row.get("link_page", "links")
+    elif page == "directional" and (action in ("ping", "speed") or rid == job.get("handle")):
+        rec = _M.directional.get(rid)
+    elif page == "proxies":
+        rec = get_proxy(rid)
+    else:
+        page = "nodes"
+        if action in ("install", "transfer"):
+            rid = job.get("node_id")
+        elif action == "installBatch":
+            rid = row.get("node_id")
+        rec = get_node(rid)
+    return {"page": page, "id": rec["id"], "name": rec["name"]} if rec else {"page": page}
+
+
 class Operations:
     def __init__(self):
         self.cv = threading.Condition()
@@ -13846,7 +13873,7 @@ class Operations:
         with self.cv:
             for key in _redis().scan_iter(match=OPERATION_KEY + "*"):
                 raw = _redis().hgetall(key)
-                if not raw:
+                if not raw or "cleared" in raw:
                     continue
                 job = json.loads(raw.pop("meta"))
                 values = {k[2:]: json.loads(v) for k, v in raw.items()}
@@ -13885,6 +13912,8 @@ class Operations:
                 if (existing["scope"], existing["action"], existing["order"], existing.get("revision")) != (scope, action, ids, revision):
                     raise Bad("task_conflict", "این شناسه برای عملیات دیگری ثبت شده است.")
                 return self.view(existing)
+            if _redis().hexists(OPERATION_KEY + jid, "cleared"):
+                raise Bad("operation_cleared", "تاریخچهٔ این عملیات پاک شده است.")
             rows = []
             for rid in ids:
                 rec, keys = _operation_target(scope, rid)
@@ -13995,6 +14024,8 @@ class Operations:
             out["controls"] = []
         if details:
             out["rows"] = [{k: v for k, v in r.items() if k not in ("resources",)} for r in job["rows"].values()]
+            for row in out["rows"]:
+                row["destination"] = _operation_destination(job, row)
         return out
 
     def read(self, d):
@@ -14031,6 +14062,23 @@ class Operations:
                         group[rid].update(job=job["id"], action=job["action"], time=row.get("finished", job["created"]))
             self.catalog = {"ok": True, "jobs": jobs, "latest": latest, "tuning": tuning, "version": version}
             return self.catalog
+
+    def clear_history(self, d):
+        with self.cv:
+            finished = [j for j in self.jobs.values() if j["ended"]]
+            if finished:
+                pipe = _redis().pipeline(transaction=True)
+                pipe.delete(*(OPERATION_KEY + j["id"] for j in finished))
+                for job in finished:
+                    if not job.get("observed"):
+                        key = OPERATION_KEY + job["id"]
+                        pipe.hset(key, mapping={"cleared": "1"})
+                        pipe.expireat(key, int(job["ended"]) + OPERATION_HISTORY)
+                pipe.execute()
+                for job in finished:
+                    del self.jobs[job["id"]], self.summaries[job["id"]]
+                self.generation += 1
+            return {"ok": True, "cleared": len(finished)}
 
     def control(self, d):
         with self.cv:
@@ -14088,14 +14136,16 @@ def _install_operation(jid, name, source):
             submitted = j.get("submission")
             if submitted:
                 events = dict(j["events"])
-                names = {r["id"]: r["name"] for r in j["transfer"]["sourceTunnels"]}
+                tunnels = {r["id"]: r for r in j["transfer"]["sourceTunnels"]}
                 rows = []
                 for rid in submitted[0]:
                     item = events.get(rid, {})
                     state = {"done": "ok", "fail": "fail", "unknown": "unknown", "run": "run"}.get(item.get("state"), "wait")
                     note = {"done": "نسخهٔ مبدأ پاک شد.", "kept": "نسخهٔ مبدأ حفظ شد.",
                             "changed": "نسخهٔ مبدأ تغییر کرده و حفظ شد.", "lost": "پاک‌سازی مبدأ را بررسی کنید."}.get(item.get("detail"), item.get("detail", ""))
-                    rows.append(_operation_row(rid, names[rid], state, note))
+                    tunnel = tunnels[rid]
+                    rows.append(dict(_operation_row(rid, tunnel["name"], state, note),
+                                     link_page="core" if tunnel["kind"] == "core" else "tunnels"))
                 return rows, j["transfer_done"], (), {"transferStarted": True, "attention": False, "source": source, "target": name}
             cancelled = j.get("selection_cancelled")
             awaiting = bool(source and j["done"] and j["ok"] and not cancelled and
@@ -14106,7 +14156,8 @@ def _install_operation(jid, name, source):
                 rows = [dict(r, state="skip") if r["state"] == "wait" else r for r in rows]
             if cancelled:
                 rows.append(_operation_row("selection", "انتخاب تونل‌ها", "skip", "انتقال پیش از انتخاب تونل‌ها متوقف شد."))
-            return rows, j["done"] and not awaiting, ("stop",) if awaiting else (), dict(attention=awaiting, source=source, target=name)
+            return rows, j["done"] and not awaiting, ("stop",) if awaiting else (), dict(
+                attention=awaiting, source=source, target=name, node_id=j.get("node_id"))
     return read
 
 
@@ -14117,7 +14168,10 @@ def _batch_operation(b):
             for i, r in enumerate(b["rows"]):
                 v = _batch_row(r)
                 state = {"stop": "skip", "err": "fail", "warn": "ok"}.get(v["state"], v["state"])
-                rows.append(_operation_row(i, r["name"], state, v["detail"] or v["step"], int(100 * v["at"] / v["of"])))
+                row = _operation_row(i, r["name"], state, v["detail"] or v["step"], int(100 * v["at"] / v["of"]))
+                if v.get("node_id"):
+                    row["node_id"] = v["node_id"]
+                rows.append(row)
             return rows, _batch_done(b), () if b["stopped"] else ("stop",), {}
     return read
 
@@ -14149,6 +14203,7 @@ def _act_operation(h):
             state = "wait" if h["waiting"] else {"done": "ok", "cancel": "skip"}.get(h["state"], h["state"])
             row = _operation_row(h["key"], h.get("name") or h["target"], state,
                                  h.get("error") or h.get("step") or h.get("note"), h["pct"])
+            row["link_id"] = h.get("link", h["key"].partition(":")[2])
             return [row], state in _OPERATION_FINISHED, ("stop",) if h["can"] and not h["cancel"] else (), {}
     return read
 
@@ -14302,6 +14357,7 @@ API = {
     "link-view": api_link_view, "traffic-reset": api_traffic_reset,
     "events": api_events, "events-clear": api_events_clear,
     "operations": _operations.read, "operation-start": api_operation_start, "operation-control": _operations.control,
+    "operations-clear": _operations.clear_history,
     "acts": api_acts, "act-cancel": api_act_cancel,
     "portfw": api_portfw, "portfw-list": api_portfw_list, "portfw-edit": api_portfw_edit,
     "portfw-next": api_portfw_next, "portfw-del": api_portfw_del, "portfw-toggle": api_portfw_toggle,
@@ -14317,7 +14373,7 @@ API = {
     "cdn-check": api_cdn_check, "cdn-notes": api_cdn_notes, "cdn-ports": api_cdn_ports, "cdn-make": api_cdn_make, "cdn-drop": api_cdn_drop, "cdn-sync": api_cdn_sync,
     "cdn-edge": api_cdn_edge,
 }
-MUTATIONS = {"operation-start", "operation-control", "directional-action", "directional-speed", "directional-check", "directional-set", "transfer-prepare", "transfer-run", "proxy-add", "proxy-edit", "proxy-del", "proxy-test", "push-cancel", "push-pause", "node-add", "node-install", "node-install-batch", "install-batch-stop", "install-batch-retry", "install-forget-key", "node-edit", "node-del", "node-toggle", "node-kernel-tune", "node-adopt-ip", "create-tunnel", "edit-link", "rebuild-link", "restart-link",
+MUTATIONS = {"operation-start", "operation-control", "operations-clear", "directional-action", "directional-speed", "directional-check", "directional-set", "transfer-prepare", "transfer-run", "proxy-add", "proxy-edit", "proxy-del", "proxy-test", "push-cancel", "push-pause", "node-add", "node-install", "node-install-batch", "install-batch-stop", "install-batch-retry", "install-forget-key", "node-edit", "node-del", "node-toggle", "node-kernel-tune", "node-adopt-ip", "create-tunnel", "edit-link", "rebuild-link", "restart-link",
              "link-speed", "check-link", "node-test", "node-ips", "link-rebuild-info",
              "delete-link", "link-toggle", "stray-del", "edge-status", "pool-retest-now", "pool-select",
              "peer-status", "peer-retest-now", "peer-select",
@@ -14328,7 +14384,7 @@ MUTATIONS = {"operation-start", "operation-control", "directional-action", "dire
              "reorder", "link-tag",
              "act-cancel", "api-token-new", "backup", "backup-restore", "sign-key-rotate",
              "cdn-key", "cdn-set", "cdn-test", "cdn-check", "cdn-notes", "cdn-ports", "cdn-make", "cdn-drop", "cdn-sync", "cdn-edge"}
-TOKEN_DENY = {"operations", "operation-start", "operation-control", "transfer-prepare", "transfer-run", "settings-set", "api-token-new", "backup", "backup-restore", "sign-key-rotate",
+TOKEN_DENY = {"operations", "operation-start", "operation-control", "operations-clear", "transfer-prepare", "transfer-run", "settings-set", "api-token-new", "backup", "backup-restore", "sign-key-rotate",
               "cdn", "cdn-key", "cdn-set", "cdn-test", "cdn-zones", "cdn-check", "cdn-notes", "cdn-ports", "cdn-make", "cdn-drop", "cdn-sync", "cdn-edge"}
 API_MSG = {
     "unauthorized": ("وارد نشده‌اید", 401, "unauthorized"),

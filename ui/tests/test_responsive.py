@@ -112,7 +112,8 @@ class ResponsivePanel(unittest.TestCase):
             path = urlsplit(req.request.url)
             args = req.request.post_data_json if req.request.method == "POST" else {k: v[0] for k, v in parse_qs(path.query).items()}
             try:
-                fn = {"operations": h.ops.read, "operation-start": p.api_operation_start, "operation-control": h.ops.control}[path.path.split("/")[-1]]
+                fn = {"operations": h.ops.read, "operation-start": p.api_operation_start,
+                      "operation-control": h.ops.control, "operations-clear": h.ops.clear_history}[path.path.split("/")[-1]]
                 result = fn(args)
                 if lost_reply is not None and path.path.endswith("/operation-start"):
                     lost_reply.append(args["id"])
@@ -180,6 +181,55 @@ class ResponsivePanel(unittest.TestCase):
             dialog.get_by_role("button", name="بستن", exact=True).last.click()
             expect(dialog).to_have_count(0)
 
+    def test_search_clear_restores_nodes_palette_and_picker_without_losing_focus(self):
+        page = self.page
+        self.resize(390, 844)
+        nodes = self.data["nodes"]["nodes"]
+        queries = []
+        def listing(request):
+            query = parse_qs(urlsplit(request.request.url).query).get("q", [""])[0]
+            queries.append(query)
+            request.fulfill(json={"nodes": [n for n in nodes if p._q_match(query, [n["name"]])], "uptime_window": 24})
+        page.route("**/api/nodes?*", listing)
+        page.locator(".tabbar button").nth(1).click()
+        def clear(scope):
+            field = scope.locator("input")
+            button = scope.get_by_role("button", name="پاک‌کردن جست‌وجو", exact=True)
+            expect(button).to_be_visible()
+            button.click()
+            expect(field).to_have_value("")
+            expect(field).to_be_focused()
+            expect(button).to_have_count(0)
+        toolbar = page.locator(".lpane:not([inert]) .toolbar")
+        field = toolbar.locator("input")
+        field.fill('"node-1"')
+        expect(page.locator(".node[data-rid]")).to_have_count(1)
+        if folder := os.environ.get("TNL_FIX_SHOTS"):
+            toolbar.screenshot(path=str(Path(folder) / "node-search-clear.png"))
+        field.fill("stale")
+        clear(toolbar)
+        expect(page.locator(".node[data-rid]")).to_have_count(len(nodes))
+        page.wait_for_timeout(350)
+        self.assertEqual(queries[-1], "")
+        field.blur()
+        page.keyboard.press("Control+k")
+        palette = page.locator(".palin")
+        palette.locator("input").fill("no-such-command")
+        clear(palette)
+        expect(page.locator(".palrow").first).to_be_visible()
+        palette.locator("input").press("Escape")
+        options = [dict(id=str(n), name=f"node-{n}") for n in range(12)]
+        page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=[], paths=[], nodes=options)))
+        page.locator(".tabbar button").nth(2).click()
+        page.locator(".lseg button").filter(has_text="جهت‌دار").click()
+        page.get_by_role("button", name="مسیر جدید").click()
+        page.get_by_label("نود ورودی", exact=True).click()
+        picker = page.locator(".sspop")
+        picker.locator("input").fill("node-11")
+        expect(picker.get_by_role("radio")).to_have_count(1)
+        clear(picker)
+        expect(picker.get_by_role("radio")).to_have_count(len(options))
+
     def test_node_bulk_filters_the_selection_and_stops_before_the_next_node(self):
         page = self.page
         self.resize(360, 800)
@@ -203,7 +253,7 @@ class ResponsivePanel(unittest.TestCase):
         page.locator(".bulkbtn:visible").click()
         bar = page.locator(".bulkbar:not(.leaving)")
         bar.locator(".all").click()
-        page.locator(".toolbar:visible input").fill("sample")
+        page.locator(".lpane:not([inert]) .toolbar input").fill("sample")
         expect(bar.locator(".cnt")).to_have_text("2 از 2")
         bar.locator(".go").click()
         menu = page.get_by_role("dialog")
@@ -273,14 +323,21 @@ class ResponsivePanel(unittest.TestCase):
         expect(page.locator(".op-counts")).to_contain_text("4 موفق")
         if folder:
             page.screenshot(path=str(Path(folder) / "implemented-detail.png"), animations="disabled")
+        search = page.get_by_role("searchbox", name="جستجوی نام")
+        results = page.locator(".op-card").filter(has=page.locator(".op-rows"))
         for width in (320, 390, 1280):
             self.resize(width, 844)
-            expect(page.locator(".op-search")).to_be_visible()
+            expect(search).to_be_visible()
+            box = search.bounding_box()
+            self.assertLess(box["y"] + box["height"], results.bounding_box()["y"])
             self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
-        page.get_by_role("searchbox", name="جستجوی نام").fill("node-05")
+        search.fill("node-05")
         page.get_by_label("فیلتر وضعیت").click()
         page.get_by_role("radio", name="در حال اجرا", exact=True).click()
         expect(page.locator(".op-rows li")).to_have_count(1)
+        page.locator(".op-page .toolbar").get_by_role("button", name="پاک‌کردن جست‌وجو").click()
+        expect(search).to_have_value("")
+        expect(page.get_by_label("فیلتر وضعیت")).to_contain_text("در حال اجرا")
         page.get_by_role("button", name="توقف عملیات", exact=True).click()
         page.get_by_role("alertdialog").locator("button.primary").click()
         expect(page.locator(".op-counts")).to_contain_text("83 اجرا نشد")
@@ -288,6 +345,7 @@ class ResponsivePanel(unittest.TestCase):
         expect(page.locator(".op-counts")).to_contain_text("5 موفق")
         page.reload()
         expect(page.locator(".op-counts")).to_contain_text("83 اجرا نشد")
+        expect(page.locator(".op-pill")).to_have_text("پایان با موارد اجرا نشده")
         self.assertEqual(seen, ["1", "2", "3", "4", "5"])
         self.assertEqual(*receipts)
         self.assertEqual(len(h.ops.read({})["jobs"]), 1)
@@ -916,6 +974,53 @@ class ResponsivePanel(unittest.TestCase):
             route.evaluate("e => window.scrollBy(0, e.getBoundingClientRect().top + (e.offsetHeight - innerHeight) / 2)")
             route.screenshot(path=str(Path(folder) / "parity-route-dark.png"))
 
+    def test_clear_finished_history_includes_all_pages_and_stays_empty_after_reload(self):
+        self.resize(390, 844)
+        page = self.page
+        h = self.task_engine()
+        for n in range(55):
+            h.ops.observe(f"install-{n}", "nodes", "install", [p._operation_row("node", "test", "ok")], True)
+        for state in ("run", "wait"):
+            h.ops.observe(state, "nodes", "install", [p._operation_row("node", "test", state)], False)
+        page.reload()
+        page.locator(".op-shortcut:visible").click()
+        clear = page.get_by_role("button", name="پاک‌کردن تاریخچه", exact=True)
+        tabs = page.get_by_role("group", name="وضعیت عملیات")
+        heading = page.get_by_role("heading", name="عملیات", exact=True)
+        waiting = tabs.get_by_role("button", name="در صف")
+        for width in (320, 390, 1280):
+            self.resize(width, 844)
+            for tab in tabs.get_by_role("button").all():
+                tab.click()
+                expect(clear).to_be_enabled()
+                hbox, button, group = (el.bounding_box() for el in (heading, clear, tabs))
+                self.assertLessEqual(hbox["y"] + hbox["height"], button["y"])
+                self.assertLessEqual(button["y"] + button["height"], group["y"])
+        self.resize(390, 844)
+        done = page.get_by_role("button", name="پایان‌یافته")
+        done.click()
+        expect(done).to_contain_text("55")
+        expect(page.locator(".op-link")).to_have_count(50)
+        clear.click()
+        confirm = page.get_by_role("alertdialog")
+        confirm.get_by_role("button", name="انصراف").click()
+        expect(done).to_contain_text("55")
+        if folder := os.environ.get("TNL_FIX_SHOTS"):
+            page.screenshot(path=str(Path(folder) / "clear-finished-history.png"), animations="disabled")
+        waiting.click()
+        clear.click()
+        confirm.get_by_role("button", name="پاک‌کردن تاریخچه").click()
+        expect(waiting).to_have_attribute("aria-pressed", "true")
+        expect(page.locator(".op-link")).to_have_count(1)
+        expect(waiting).to_contain_text("1")
+        expect(tabs.get_by_role("button", name="در حال اجرا")).to_contain_text("1")
+        expect(done).to_contain_text("0")
+        expect(clear).to_be_disabled()
+        page.reload()
+        done.click()
+        expect(page.locator(".op-page .empty")).to_have_text("عملیاتی در این بخش نیست.")
+        expect(page.locator(".op-link")).to_have_count(0)
+
     def test_each_known_operation_renders_an_action_icon_in_the_history(self):
         h = self.task_engine()
         observed = {
@@ -938,6 +1043,78 @@ class ResponsivePanel(unittest.TestCase):
         for markup in icons.evaluate_all("icons => icons.map(icon => icon.innerHTML)"):
             self.assertTrue(markup)
             self.assertNotEqual(markup, queue)
+
+    def test_operation_tunnel_rows_open_the_exact_core_or_system_card(self):
+        page = self.page
+        self.resize(390, 844)
+        h = self.task_engine()
+        links = [dict(id="link-" + name, name=name, type=kind, a_node="1", b_node="2", a_name="A", b_name="B",
+                      a_ip="192.0.2.1", b_ip="192.0.2.2", enabled=True, transport="raw", raw_profile="ah",
+                      subnet="192.168.1.0/24", tunnel_id=1)
+                 for name, kind in (("core1", "core"), ("core10", "core"), ("native41", "gre"), ("native410", "gre"))]
+        h.stack.enter_context(patch.object(p._LINKS, "snap", p._Snap(links)))
+        h.stack.enter_context(patch.object(p, "api_traffic_reset", lambda _: {"ok": True}))
+        h.stack.enter_context(patch.object(p, "api_check_link", lambda _: dict(ok=True, a_online=True, b_online=True,
+            a_health={"up": False}, b_health={"up": False})))
+        def listing(request):
+            args = parse_qs(urlsplit(request.request.url).query)
+            kind = args["kind"][0]
+            query = args.get("q", [""])[0]
+            matches = [link for link in links if (link["type"] == "core") == (kind == "core")
+                       and p._q_match(query, [link["name"]])]
+            request.fulfill(json={"links": matches, "total": len(matches)})
+        page.route("**/api/fleet?*", listing)
+        for index, scope, action in ((0, "core", "reset"), (2, "tunnels", "ping")):
+            name, lid = links[index]["name"], links[index]["id"]
+            jid = h.post(action, [lid], scope)
+            self.assertEqual(h.end(jid)["counts"]["fail" if action == "ping" else "ok"], 1)
+            page.goto(ORIGIN + "#operation=" + jid)
+            page.get_by_role("button", name="مشاهدهٔ تونل " + name, exact=True).wait_for()
+            page.locator(".op-rows li").first.click(position={"x": 40, "y": 15})
+            pane = page.locator(".lpane:not([inert])").filter(has=page.locator("[data-rid]"))
+            expect(pane.locator(".toolbar input")).to_have_value('"' + name + '"')
+            expect(pane.locator("[data-rid]")).to_have_count(1)
+            expect(pane.locator(f'[data-rid="{lid}"] .chead')).to_have_attribute("aria-expanded", "true")
+
+    def test_operation_rows_open_nodes_proxies_routes_and_panel_upkeep(self):
+        page = self.page
+        self.resize(390, 844)
+        h = self.task_engine()
+        nodes = self.data["nodes"]["nodes"]
+        def node_list(req):
+            term = parse_qs(urlsplit(req.request.url).query).get("q", [""])[0]
+            req.fulfill(json=dict(nodes=[n for n in nodes if p._q_match(term, [n["name"]])], uptime_window=24))
+        page.route("**/api/nodes?*", node_list)
+        proxies = [dict(id="p" + n, name="proxy-" + n, addr="192.0.2.9", nodes=[], tunnels=[], cdn=[], status={}) for n in ("1", "10")]
+        routes = [dict(id="r" + n, name="route" + n, revision="v", ingress="1", up="l", down="l",
+                       steps=[], traffic={}, subnet="10.240.0.0/30", mtu=1180) for n in ("1", "10")]
+        path = dict(id="l", name="core1", a_node="1", b_node="2", a_ip="192.0.2.1", b_ip="192.0.2.2")
+        page.route("**/api/proxies", lambda r: r.fulfill(json=dict(proxies=proxies)))
+        page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=routes, paths=[path], nodes=nodes)))
+        h.stack.enter_context(patch.object(p._PROXIES, "snap", p._Snap(proxies)))
+        h.stack.enter_context(patch.object(p._M, "directional", {r["id"]: r for r in routes}))
+        cases = [
+            ("nodes", "updateCore", "1", "node-1", "1", {}),
+            ("nodes", "installBatch", "0", "node-2", "2", {"node_id": "2"}),
+            ("proxies", "ping", "p1", "proxy-1", "p1", {}),
+            ("directional", "speed", "r1", "route1", "dir-r1", {}),
+            ("directional", "routeApply", "2", "node-2", "2", {}),
+        ]
+        for scope, action, rid, name, card, fields in cases:
+            with self.subTest(action=action):
+                row = dict(p._operation_row(rid, name, "fail"), **fields)
+                h.ops.observe(action, scope, action, [row], True, handle="r1")
+                page.goto(ORIGIN + "#operation=" + action)
+                expect(page.locator(".op-rows bdi")).to_have_text(name)
+                page.locator(".op-rows li").click(position={"x": 40, "y": 15})
+                pane = page.locator(".lpane:not([inert])").filter(has=page.locator("[data-rid]"))
+                expect(pane.locator(".toolbar input")).to_have_value('"' + name + '"')
+                expect(pane.locator("[data-rid]")).to_have_count(1)
+                expect(pane.locator(f'[data-rid="{card}"] .chead')).to_have_attribute("aria-expanded", "true")
+        h.ops.observe("stage", "nodes", "stage", [p._operation_row("panel", "v1", "ok")], True)
+        page.goto(ORIGIN + "#operation=stage")
+        page.get_by_role("button", name="مشاهدهٔ نگهداری پنل").press("Enter")
+        expect(page.locator(".lpane:not([inert]) .upkeep")).to_be_visible()
 
     def test_core_diagnostic_previews_expire_and_history_survives_reload(self):
         self.check_tunnel_previews("core", "core", 1)
@@ -1869,6 +2046,11 @@ class ResponsivePanel(unittest.TestCase):
         self.page.locator(".lseg:not(.nested) button").first.click()
         self.page.locator(".apcard [role=switch]").click()
         bar = self.page.get_by_role("region").filter(has=self.page.locator("button.primary"))
+        expect(self.page.locator(".apep").first).to_be_visible()
+        api_search = self.page.locator(".aplist input.search")
+        api_search.fill("no-such-endpoint")
+        expect(self.page.locator(".apep")).to_have_count(0)
+        self.page.locator(".aplist").get_by_role("button", name="پاک‌کردن جست‌وجو").click()
         expect(self.page.locator(".apep").first).to_be_visible()
         for width, height in [(1280, 720), (320, 568), (841, 360), (1920, 800)]:
             with self.subTest(width=width):

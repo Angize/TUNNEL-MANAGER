@@ -21,11 +21,17 @@ class MemoryJournal:
         return list(self.hashes)
 
     def hgetall(self, key):
-        return dict(self.hashes[key])
+        return dict(self.hashes.get(key, {}))
+
+    def hexists(self, key, field):
+        return field in self.hashes.get(key, {})
 
     def pipeline(self, transaction):
         pending = []
         class Pipe:
+            def delete(_, *keys):
+                pending.extend((key, None) for key in keys)
+
             def hset(_, key, mapping):
                 pending.append((key, mapping))
 
@@ -40,6 +46,9 @@ class MemoryJournal:
 
             def execute(_):
                 for key, fields in pending:
+                    if fields is None:
+                        self.hashes.pop(key, None)
+                        continue
                     stored = self.hashes.setdefault(key, {})
                     if isinstance(fields, tuple):
                         for name in fields:
@@ -113,6 +122,47 @@ class OperationTests(unittest.TestCase):
         self.h = OperationHarness()
         self.addCleanup(self.h.close)
 
+    def test_clear_history_preserves_pending_work_and_cannot_replay_deleted_operations(self):
+        h = self.h
+        dispatched = []
+        release = threading.Event()
+        def ping(request):
+            dispatched.append(request["id"])
+            if request["id"] == "2":
+                release.wait(5)
+            return dict(ok=True, info={"rtt_ms": 8})
+        with patch.object(p, "api_node_test", ping):
+            completed = h.post("ping", ["1"])
+            h.end(completed)
+            h.ops.observe("batch-history", "nodes", "installBatch", [p._operation_row("0", "test", "fail")], True)
+            active = h.post("ping", ["2"])
+            queued = h.post("ping", ["2"])
+            try:
+                h.until(lambda: h.detail(active)["state"] == "run")
+                version = h.ops.read({})["version"]
+                self.assertEqual(h.ops.clear_history({}), {"ok": True, "cleared": 2})
+                current = h.ops.read({"since": version})
+                self.assertEqual({j["id"]: j["state"] for j in current["jobs"]}, {active: "run", queued: "wait"})
+                self.assertNotIn("1", current["latest"]["nodes"])
+                self.assertEqual(h.ops.clear_history({})["cleared"], 0)
+                self.assertEqual(h.store.hgetall(h.prefix + completed), {"cleared": "1"})
+                self.assertEqual(h.store.hgetall(h.prefix + "batch-history"), {})
+                with self.assertRaises(p.Bad):
+                    h.detail(completed)
+                with self.assertRaises(p.Bad):
+                    h.post("ping", ["1"], id=completed)
+            finally:
+                release.set()
+            h.end(active)
+            h.end(queued)
+        recovered = p.Operations()
+        with patch.object(p, "OPERATION_SLOTS", 0):
+            recovered.boot()
+        self.assertEqual({j["id"] for j in recovered.read({})["jobs"]}, {active, queued})
+        with self.assertRaises(p.Bad):
+            recovered.submit(dict(id=completed, scope="nodes", action="ping", ids=["1"]))
+        self.assertEqual(dispatched, ["1", "2", "2"])
+
     def test_queue_keeps_work_after_readers_leave_and_does_not_repeat_submission(self):
         ids = [str(n) for n in range(1, 89)]
         seen = []
@@ -148,6 +198,24 @@ class OperationTests(unittest.TestCase):
             releases.set()
             for jid in jobs + [conflict]:
                 self.h.end(jid)
+
+    def test_only_live_tunnel_rows_resolve_to_cards_in_observed_operations(self):
+        h = self.h
+        h.stack.enter_context(patch.object(p._LINKS, "snap", p._Snap([dict(id="lid", name="core1", type="core")])))
+        card = {"id": "lid", "name": "core1", "page": "core"}
+        for key, fields in (("new:task", {"link": "lid"}), ("link:lid", {}), ("new:no-link", {"link": ""})):
+            handle = dict(key=key, target="core1", waiting=False, state="done", pct=100, can=False, **fields)
+            p._operation_watch(key, "core", "editLink" if key.startswith("link:") else "createLink", key, p._act_operation(handle))
+            row = h.detail(key)["rows"][0]
+            self.assertEqual(row["destination"], {"page": "core"} if key == "new:no-link" else card)
+        row = dict(p._operation_row("lid", "core1", "ok"), link_page="core")
+        for transferred in (False, True):
+            jid = "transfer-" + str(transferred)
+            h.ops.observe(jid, "nodes", "transfer", [row], True, transferStarted=transferred)
+            self.assertEqual(h.detail(jid)["rows"][0]["destination"], card if transferred else {"page": "nodes"})
+        with patch.object(p._LINKS, "snap", p._Snap([dict(id="other", name="core1", type="core")])):
+            self.assertEqual(h.detail("link:lid")["rows"][0]["destination"], {"page": "core"})
+            self.assertEqual(h.detail("transfer-True")["rows"][0]["destination"], {"page": "core"})
 
     def test_stop_skips_waiting_and_keeps_real_result_for_dispatched_node(self):
         release = threading.Event()
@@ -271,6 +339,8 @@ while True:
             entered.set()
             release.wait(5)
             p._install_step(jid, "ssh", "ok")
+            with p._install_lock:
+                p._install_jobs[jid]["node_id"] = "2"
             p._install_finish(jid, True, "تمام شد")
         with patch.object(p, "_gate_ready"), patch.object(p, "_install_worker_inner", install):
             r = p.api_node_install({"name": "new-node", "ssh_host": "192.0.2.240", "ssh_pass": "SECRET-FOR-TEST"})
@@ -278,6 +348,7 @@ while True:
             jid = "install-" + r["job"]
             p._operation_sample(jid)
             self.assertEqual(self.h.detail(jid)["counts"]["run"], 1)
+            self.assertTrue(all(r["destination"] == {"page": "nodes"} for r in self.h.detail(jid)["rows"]))
             release.set()
             for _ in range(100):
                 p._operation_sample(jid)
@@ -285,6 +356,7 @@ while True:
                     break
                 time.sleep(.01)
             self.assertTrue(self.h.detail(jid)["ended"])
+            self.assertTrue(all(r["destination"] == {"page": "nodes", "id": "2", "name": "node-2"} for r in self.h.detail(jid)["rows"]))
             raw = self.h.store.hgetall(self.h.prefix + jid)
             self.assertNotIn("SECRET-FOR-TEST", json.dumps(raw))
 
@@ -314,6 +386,7 @@ while True:
                     pushed.assert_not_called()
                 end = self.h.observed_end(jid)
                 self.assertEqual((end["action"], end["counts"]["ok"]), ("update" + kind.title(), 1))
+                self.assertEqual(end["rows"][0]["destination"], {"page": "nodes", "id": "1", "name": "node-1"})
                 pushed.assert_called_once()
 
     def test_stage_generation_keeps_its_own_result_and_queue_can_be_cancelled(self):
@@ -322,6 +395,7 @@ while True:
             with self.h.ops.slot("other", ["panel-stage"]):
                 jid = "stage-" + p.api_core_stage({})["job"]
                 self.assertEqual(self.h.detail(jid)["state"], "wait")
+                self.assertEqual(self.h.detail(jid)["rows"][0]["destination"], {"page": "set-upkeep"})
                 self.h.ops.control({"id": jid, "command": "stop"})
             self.assertEqual(self.h.observed_end(jid)["counts"]["skip"], 1)
             fetch.assert_not_called()
@@ -333,8 +407,9 @@ while True:
         def prepare(jid, cfg, name, port, pon, pid, source):
             for key, _ in p._TRANSFER_STEPS:
                 p._install_step(jid, key, "ok")
-            p._transfer_stage(jid, source=source, destination="2", sourceTunnels=[dict(id="link", name="core1", blocked=False)])
+            p._transfer_stage(jid, source=source, destination="2", sourceTunnels=[dict(id="link", name="core1", kind="core", blocked=False)])
             with p._install_lock:
+                p._install_jobs[jid]["node_id"] = "2"
                 p._install_jobs[jid]["destination_identity"] = ("stub",)
             p._install_finish(jid, True, "آماده")
         link = dict(id="link", name="core1", type="core", a_node="1", b_node="3")
@@ -348,6 +423,7 @@ while True:
                     break
                 time.sleep(.01)
             self.assertTrue(self.h.detail(jid)["attention"])
+            self.assertTrue(all(r["destination"] == {"id": "2", "name": "node-2", "page": "nodes"} for r in self.h.detail(jid)["rows"]))
             with self.h.ops.slot("other", ["3"]):
                 body = dict(job=r["job"], links=["link"], clean=False)
                 p.api_transfer_run(body)
@@ -356,6 +432,7 @@ while True:
                 self.assertEqual(self.h.detail(jid)["counts"]["wait"], 1)
                 move.assert_not_called()
             self.assertEqual(self.h.observed_end(jid)["counts"]["ok"], 1)
+            self.assertEqual(self.h.detail(jid)["rows"][0]["destination"], {"page": "core", "id": "link", "name": "core1"})
             self.assertEqual(set(self.h.store.hgetall(self.h.prefix + jid)), {"meta", "r:link"})
             move.assert_called_once()
             another = p.api_transfer_prepare(dict(name="node-2", source="1", ssh_host="192.0.2.2", ssh_pass="TEMP-PASSWORD"))
@@ -383,3 +460,18 @@ while True:
                 time.sleep(.01)
             self.assertEqual(self.h.detail("batch-" + r["batch"])["counts"]["skip"], 1)
             install.assert_not_called()
+
+    def test_batch_rows_link_registered_node_ids_even_after_install_session_expires(self):
+        def install(jid, *args):
+            with p._install_lock:
+                p._install_jobs[jid]["node_id"] = "5"
+            for key, _ in p._INSTALL_STEPS:
+                p._install_step(jid, key, "ok")
+            p._install_finish(jid, True, "تمام شد")
+        with patch.object(p, "_gate_ready"), patch.object(p, "_install_worker_inner", install):
+            result = p.api_node_install_batch({"rows": [{"name": "new-node", "ssh_host": "192.0.2.240", "ssh_pass": "test"}]})
+            jid = "batch-" + result["batch"]
+            detail = self.h.observed_end(jid)
+        p._install_jobs.clear()
+        self.assertEqual(detail["rows"][0]["id"], "0")
+        self.assertEqual(self.h.detail(jid)["rows"][0]["destination"], {"page": "nodes", "id": "5", "name": "node-5"})

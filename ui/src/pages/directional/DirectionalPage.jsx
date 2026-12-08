@@ -18,7 +18,7 @@ import { hostAddress } from '../../lib/subnet.js'
 import { openCardOnce } from '../../lib/openCards.js'
 import { setPageRefresh } from '../../lib/poll.js'
 import useCardList from '../../lib/useCardList.js'
-import usePageQuery from '../../lib/pageQuery.js'
+import usePageQuery, { matchesPageQuery } from '../../lib/pageQuery.js'
 import { at, carrier, laneHeading, other, pathIP } from './path.js'
 
 function UnavailablePaths({ paths, bridge = false }) {
@@ -139,9 +139,9 @@ export default function DirectionalPage({ active }) {
   const matches = data?.routes.filter(row => {
     if (!term) return true
     const members = [row.up, row.down, row.via].map(id => byId.get(id)).filter(Boolean)
-    return [row.name, row.id, row.subnet, hostAddress(row.subnet, 1), hostAddress(row.subnet, 2), at(data, row.ingress), ...members.flatMap(p =>
+    return matchesPageQuery(term, [row.name, row.id, row.subnet, hostAddress(row.subnet, 1), hostAddress(row.subnet, 2), at(data, row.ingress), ...members.flatMap(p =>
       [p.name, p.subnet, p.edge, p.a_ip, p.b_ip, at(data, p.a_node), at(data, p.b_node), p.a_carrier, p.b_carrier]
-    )].some(value => value?.toLowerCase().includes(term))
+    )])
   })
   const listBox = useRef(null)
   useCardList(listBox, form || !matches ? null : matches.map(row => row.id), query)
