@@ -207,15 +207,32 @@ class OperationTests(unittest.TestCase):
             handle = dict(key=key, target="core1", waiting=False, state="done", pct=100, can=False, **fields)
             p._operation_watch(key, "core", "editLink" if key.startswith("link:") else "createLink", key, p._act_operation(handle))
             row = h.detail(key)["rows"][0]
-            self.assertEqual(row["destination"], {"page": "core"} if key == "new:no-link" else card)
-        row = dict(p._operation_row("lid", "core1", "ok"), link_page="core")
+            self.assertEqual(row["destination"], None if key == "new:no-link" else card)
+        row = p._operation_row("lid", "core1", "ok")
         for transferred in (False, True):
             jid = "transfer-" + str(transferred)
             h.ops.observe(jid, "nodes", "transfer", [row], True, transferStarted=transferred)
-            self.assertEqual(h.detail(jid)["rows"][0]["destination"], card if transferred else {"page": "nodes"})
+            self.assertEqual(h.detail(jid)["rows"][0]["destination"], card if transferred else None)
         with patch.object(p._LINKS, "snap", p._Snap([dict(id="other", name="core1", type="core")])):
-            self.assertEqual(h.detail("link:lid")["rows"][0]["destination"], {"page": "core"})
-            self.assertEqual(h.detail("transfer-True")["rows"][0]["destination"], {"page": "core"})
+            self.assertIsNone(h.detail("link:lid")["rows"][0]["destination"])
+            self.assertIsNone(h.detail("transfer-True")["rows"][0]["destination"])
+
+    def test_delete_results_only_link_to_surviving_cards_after_failure(self):
+        h = self.h
+        tunnel = dict(id="l", name="core40", type="core", a_node="1", b_node="2")
+        h.stack.enter_context(patch.object(p._LINKS, "snap", p._Snap([tunnel])))
+        for ok in (False, True):
+            with patch.object(p, "api_node_del", return_value={"ok": ok}):
+                node = h.end(h.post("deleteNode", ["1"]))["rows"][0]
+            with patch.object(p, "_delete_link_impl", return_value={"ok": ok}):
+                handle = p.api_delete_link({"id": "l"})["act"]
+                link = h.observed_end(p._acts[handle]["operation"])["rows"][0]
+            for row, page, rid in ((node, "nodes", "1"), (link, "core", "l")):
+                self.assertEqual(row["state"], "ok" if ok else "fail")
+                if ok:
+                    self.assertIsNone(row["destination"])
+                else:
+                    self.assertEqual((row["destination"]["page"], row["destination"]["id"]), (page, rid))
 
     def test_stop_skips_waiting_and_keeps_real_result_for_dispatched_node(self):
         release = threading.Event()
@@ -348,7 +365,7 @@ while True:
             jid = "install-" + r["job"]
             p._operation_sample(jid)
             self.assertEqual(self.h.detail(jid)["counts"]["run"], 1)
-            self.assertTrue(all(r["destination"] == {"page": "nodes"} for r in self.h.detail(jid)["rows"]))
+            self.assertTrue(all(r["destination"] is None for r in self.h.detail(jid)["rows"]))
             release.set()
             for _ in range(100):
                 p._operation_sample(jid)
@@ -395,7 +412,7 @@ while True:
             with self.h.ops.slot("other", ["panel-stage"]):
                 jid = "stage-" + p.api_core_stage({})["job"]
                 self.assertEqual(self.h.detail(jid)["state"], "wait")
-                self.assertEqual(self.h.detail(jid)["rows"][0]["destination"], {"page": "set-upkeep"})
+                self.assertIsNone(self.h.detail(jid)["rows"][0]["destination"])
                 self.h.ops.control({"id": jid, "command": "stop"})
             self.assertEqual(self.h.observed_end(jid)["counts"]["skip"], 1)
             fetch.assert_not_called()

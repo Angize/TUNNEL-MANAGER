@@ -1076,7 +1076,7 @@ class ResponsivePanel(unittest.TestCase):
             expect(pane.locator("[data-rid]")).to_have_count(1)
             expect(pane.locator(f'[data-rid="{lid}"] .chead')).to_have_attribute("aria-expanded", "true")
 
-    def test_operation_rows_open_nodes_proxies_routes_and_panel_upkeep(self):
+    def test_operation_rows_open_live_nodes_proxies_and_routes(self):
         page = self.page
         self.resize(390, 844)
         h = self.task_engine()
@@ -1111,10 +1111,32 @@ class ResponsivePanel(unittest.TestCase):
                 expect(pane.locator(".toolbar input")).to_have_value('"' + name + '"')
                 expect(pane.locator("[data-rid]")).to_have_count(1)
                 expect(pane.locator(f'[data-rid="{card}"] .chead')).to_have_attribute("aria-expanded", "true")
-        h.ops.observe("stage", "nodes", "stage", [p._operation_row("panel", "v1", "ok")], True)
-        page.goto(ORIGIN + "#operation=stage")
-        page.get_by_role("button", name="مشاهدهٔ نگهداری پنل").press("Enter")
-        expect(page.locator(".lpane:not([inert]) .upkeep")).to_be_visible()
+
+    def test_operation_rows_without_live_cards_have_no_navigation(self):
+        page = self.page
+        self.resize(390, 844)
+        h = self.task_engine()
+        h.stack.enter_context(patch.object(p._LINKS, "snap", p._Snap([dict(id="new", name="core40", type="core")])))
+        for scope, action, rid, name in (
+            ("core", "deleteLink", "old", "core40"), ("nodes", "deleteNode", "old", "DE01"),
+            ("tunnels", "ping", "old", "native41"), ("directional", "speed", "old", "route1"),
+            ("proxies", "ping", "old", "proxy1"), ("nodes", "installBatch", "0", "new-node"),
+            ("nodes", "stage", "panel", "v1"),
+        ):
+            with self.subTest(scope=scope, action=action):
+                jid = scope + "-" + action
+                h.ops.observe(jid, scope, action, [p._operation_row(rid, name, "ok")], True)
+                page.goto(ORIGIN + "#operation=" + jid)
+                row = page.locator(".op-rows li")
+                expect(row.locator("bdi")).to_have_text(name)
+                expect(row.locator("button, a[href], [tabindex], [role=button], [role=link]")).to_have_count(0)
+                row.click()
+                expect(page).to_have_url(ORIGIN + "#operation=" + jid)
+                expect(row.locator(".op-state")).to_be_visible()
+        row = p._operation_row("link:new", "core40", "fail")
+        h.ops.observe("failed-delete", "core", "deleteLink", [dict(row, link_id="new")], True)
+        page.goto(ORIGIN + "#operation=failed-delete")
+        expect(page.get_by_role("button", name="مشاهدهٔ تونل core40")).to_be_visible()
 
     def test_core_diagnostic_previews_expire_and_history_survives_reload(self):
         self.check_tunnel_previews("core", "core", 1)
