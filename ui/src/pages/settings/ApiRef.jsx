@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import Icon from '../../components/Icon.jsx'
+import SearchField from '../../components/SearchField.jsx'
 import Reveal from '../../components/Reveal.jsx'
 import CopyValue, { copyText } from '../../components/CopyValue.jsx'
 import RichText from '../../components/RichText.jsx'
@@ -299,12 +300,10 @@ export default function ApiRef() {
       </div>
 
       <div className="aplist">
-        <input
-          className="search"
-          aria-label={TEXT.search}
+        <SearchField
           placeholder={TEXT.search}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onValueChange={setQuery}
         />
         {groups.length ? (
           groups.map(([id, title, cmds]) => (

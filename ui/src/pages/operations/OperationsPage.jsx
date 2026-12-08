@@ -3,6 +3,7 @@ import Icon from '../../components/Icon.jsx'
 import { ResultBody } from '../../components/CardResult.jsx'
 import diagnosticResult from '../../lib/diagnosticResult.js'
 import Select from '../../components/Select.jsx'
+import SearchField from '../../components/SearchField.jsx'
 import { apiGet } from '../../lib/api.js'
 import { readError } from '../../lib/errors.js'
 import { fmtClock, fmtDay, formatNumber } from '../../lib/num.js'
@@ -87,8 +88,8 @@ function TaskDetails({ job, onBack, onNavigate }) {
         onChange={v => { setFilter(v); setLimit(50) }} />
     </div>
     <div className="toolbar">
-      <input type="search" className="search" value={query} placeholder="جستجوی نام…" aria-label="جستجوی نام"
-        onChange={e => { setQuery(e.target.value); setLimit(50) }} />
+      <SearchField type="search" value={query} placeholder="جستجوی نام…" aria-label="جستجوی نام"
+        onValueChange={value => { setQuery(value); setLimit(50) }} />
     </div>
     <div className="card op-card">
       <ul className="op-rows">{rows.slice(0, limit).map(r => <li key={r.id}>

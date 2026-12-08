@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from './Icon.jsx'
+import SearchField from './SearchField.jsx'
 import { T } from '../i18n/fa.js'
 import { checkable } from '../lib/keys.js'
 import { coarsePointer, trapTab } from '../lib/focusTrap.js'
@@ -153,12 +154,11 @@ export default function Select({ items, value, placeholder, onChange, id, textDi
         <SelectPop anchor={buttonRef} label={placeholder || T('select')} onClose={close}>
           <div className="sspop">
             {list.length > SEARCH_FROM ? (
-              <input
-                className="search sspopq"
+              <SearchField
                 placeholder={T('search')}
                 autoComplete="off"
                 value={q}
-                onChange={(e) => setQ(e.target.value)}
+                onValueChange={setQ}
               />
             ) : null}
             <div className="sspoplist" role="radiogroup">
