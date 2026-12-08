@@ -1428,6 +1428,21 @@ class ResponsivePanel(unittest.TestCase):
         dialog.get_by_role("button", name="شروع انتقال").click()
         self.assertEqual(sent, [dict(job="transfer-test", links=["core40"], clean=True)])
 
+    def test_fleet_traffic_reset_aligns_with_both_total_tiles(self):
+        card = self.page.locator(".otraf")
+        for width in (320, 393, 768, 1280):
+            with self.subTest(width=width):
+                self.resize(width, 844)
+                self.page.wait_for_function("width => window.innerWidth === width", arg=width)
+                left, right = card.evaluate("""card => {
+                    const button = card.querySelector('.fleet-reset').getBoundingClientRect()
+                    const tiles = Array.from(card.querySelectorAll('.ttile'), tile => tile.getBoundingClientRect())
+                    return [button.left - Math.min(...tiles.map(t => t.left)),
+                            button.right - Math.max(...tiles.map(t => t.right))]
+                }""")
+                self.assertAlmostEqual(left, 0, delta=0.5)
+                self.assertAlmostEqual(right, 0, delta=0.5)
+
     def test_fleet_traffic_reset_confirms_and_refreshes_totals(self):
         summary = dict(self.data["summary"], fleet_rx_total=1024**3, fleet_tx_total=2*1024**3,
                        fleet_rx_bps=12000000, fleet_tx_bps=4000000)
