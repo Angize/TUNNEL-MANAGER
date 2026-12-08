@@ -85,7 +85,7 @@ export default function ProxyModal({ proxy, onClose, onSaved }) {
   )
 
   return (
-    <Modal
+    <Modal protectDraft
       icon={proxy ? 'pen' : 'addProxy'}
       title={T(proxy ? 'px_edit_t' : 'px_add_t')}
       subtitle={proxy ? proxy.name : null}

@@ -175,7 +175,7 @@ export default function TunnelEditModal({ link, onClose, onSaved }) {
   )
 
   return (
-    <Modal
+    <Modal protectDraft
       icon="link"
       title={T('edit_tun_t')}
       subtitle={subtitle}

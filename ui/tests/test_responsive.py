@@ -1948,6 +1948,7 @@ class ResponsivePanel(unittest.TestCase):
                         modal.locator(".authseg button").nth(1).tap()
                     check_autofill(selector)
                 page.locator(close).tap()
+                page.get_by_role("button", name="بستن بدون ذخیره").click()
                 expect(modal).to_have_count(0)
 
     def test_fleet_reflows_and_keeps_the_form_footer_reachable(self):
@@ -1993,6 +1994,7 @@ class ResponsivePanel(unittest.TestCase):
             for group in body.locator(".grid2:visible, .seg2:visible").all():
                 self.assertLessEqual(group.evaluate("e => e.scrollWidth - e.clientWidth"), 1)
             self.page.locator(".modal .mx").click()
+            self.page.get_by_role("button", name="بستن بدون ذخیره").click()
             expect(body).to_have_count(0)
 
     def test_expanding_cards_only_moves_their_own_column(self):

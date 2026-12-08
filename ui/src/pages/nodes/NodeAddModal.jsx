@@ -238,7 +238,7 @@ export default function NodeAddModal({ onClose, onAdded, bulk }) {
   )
 
   return (
-    <Modal icon="addNode" title={T('nadd_title')} footer={footer} onClose={onClose}>
+    <Modal protectDraft icon="addNode" title={T('nadd_title')} footer={footer} onClose={onClose}>
       <div className="seg" role="radiogroup" aria-label={T('nadd_mode')}>
         <button
           type="button"

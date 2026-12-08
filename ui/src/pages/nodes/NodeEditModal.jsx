@@ -75,7 +75,7 @@ export default function NodeEditModal({ node, onClose, onSaved }) {
   )
 
   return (
-    <Modal icon="pen" title={T('nd_edit')} subtitle={node.name} footer={footer} onClose={onClose}>
+    <Modal protectDraft icon="pen" title={T('nd_edit')} subtitle={node.name} footer={footer} onClose={onClose}>
       <div className="grid2">
         <Field label={T('f_name')} first>
           <input {...LTR_TEXT} value={name} onChange={(e) => setName(e.target.value)} />

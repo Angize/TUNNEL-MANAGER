@@ -88,7 +88,7 @@ export default function PortfwEditModal({ item, nodes, onClose, onSaved }) {
   )
 
   return (
-    <Modal
+    <Modal protectDraft
       icon="pen"
       title={T('pf_edit_t')}
       subtitle={item.node}
