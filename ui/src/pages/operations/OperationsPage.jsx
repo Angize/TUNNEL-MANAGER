@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import Icon from '../../components/Icon.jsx'
 import { ResultBody } from '../../components/CardResult.jsx'
 import diagnosticResult from '../../lib/diagnosticResult.js'
@@ -119,10 +119,15 @@ function detailId() {
   return new URLSearchParams(location.hash.slice(1)).get('operation') || ''
 }
 
+function subscribeRoute(listener) {
+  window.addEventListener('tnl-route', listener)
+  return () => window.removeEventListener('tnl-route', listener)
+}
+
 export default function OperationsPage({ onNavigate }) {
   const { jobs, version, open, error, refresh, clearHistory } = useOperations()
   const [tab, setTab] = useState('run')
-  const [id, setId] = useState(detailId)
+  const id = useSyncExternalStore(subscribeRoute, detailId)
   const [detail, setDetail] = useState(null)
   const [failure, setFailure] = useState('')
   const [retry, setRetry] = useState(0)
@@ -130,11 +135,6 @@ export default function OperationsPage({ onNavigate }) {
   const [query, setQuery] = useState('')
   const [clearing, setClearing] = useState(false)
   const heading = useRef(null)
-  useEffect(() => {
-    const changed = () => setId(detailId())
-    window.addEventListener('hashchange', changed)
-    return () => window.removeEventListener('hashchange', changed)
-  }, [])
   useEffect(() => {
     if (!id) return
     let alive = true

@@ -38,14 +38,20 @@ const LOST_AFTER = 2
 const PAGE_KEY = 'tnl_page'
 const KIND_KEY = 'tnl_kind_'
 
+function urlPage() {
+  const hash = new URLSearchParams(location.hash.slice(1))
+  if (hash.get('operation')) return 'operations'
+  const id = hash.get('page')
+  return hasPage(id) || hubOf(id) ? id : ''
+}
+
 function firstPage() {
-  const saved = getLS(PAGE_KEY)
-  if (location.hash.startsWith('#operation=')) return 'operations'
+  const saved = urlPage() || getLS(PAGE_KEY)
   return hubOf(saved) || (hasPage(saved) ? saved : 'overview')
 }
 
 function firstKinds() {
-  const saved = getLS(PAGE_KEY)
+  const saved = urlPage() || getLS(PAGE_KEY)
   const out = {}
   for (const hub of HUB_IDS) {
     const kind = hubOf(saved) === hub ? saved : getLS(KIND_KEY + hub)
@@ -84,7 +90,10 @@ function Shell() {
   const readinessRef = useRef(null)
   const readinessSeq = useRef(0)
   const readinessAt = useRef(0)
-  const navigated = useRef(false)
+  const navigated = useRef(!!urlPage())
+  const routeHash = useRef(location.hash)
+  const kindRef = useRef(kinds)
+  kindRef.current = kinds
 
   pageRef.current = page
 
@@ -246,9 +255,17 @@ function Shell() {
     }
   }, [actsRefresh, loadReadiness])
 
-  const navigate = useCallback(async (id, before) => {
-    if (!(await mayLeave(id))) return
-    if (id !== 'operations' && location.hash.startsWith('#operation=')) history.replaceState(null, '', location.pathname + location.search)
+  const navigate = useCallback(async (id, before, operation = '', fromHistory = false) => {
+    const allowed = mayLeave(id)
+    if (!(typeof allowed === 'boolean' ? allowed : await allowed)) {
+      if (fromHistory) history.pushState(null, '', routeHash.current)
+      return
+    }
+    const selected = kindRef.current[id] || id
+    const hash = operation ? '#operation=' + encodeURIComponent(operation) : '#page=' + encodeURIComponent(selected)
+    if (!fromHistory && location.hash !== hash) history.pushState(null, '', hash)
+    routeHash.current = location.hash
+    window.dispatchEvent(new Event('tnl-route'))
     if (id === 'operations' && pageRef.current !== id) setLS('tnl_operations_from', pageRef.current)
     if (before) before()
     navigated.current = true
@@ -262,12 +279,16 @@ function Shell() {
   }, [])
 
   useEffect(() => {
-    const follow = () => { if (location.hash.startsWith('#operation=')) navigate('operations') }
-    window.addEventListener('hashchange', follow)
-    return () => window.removeEventListener('hashchange', follow)
+    if (!urlPage()) {
+      routeHash.current = '#page=' + (kindRef.current[pageRef.current] || pageRef.current)
+      history.replaceState(null, '', routeHash.current)
+    }
+    const follow = () => navigate(urlPage() || 'overview', null, '', true)
+    window.addEventListener('popstate', follow)
+    return () => window.removeEventListener('popstate', follow)
   }, [navigate])
 
-  const onKind = useCallback((kind) => setKinds((prev) => withKind(prev, kind)), [])
+  const onKind = useCallback(kind => navigate(kind), [navigate])
 
   const onToggleTheme = useCallback((e) => {
     const swap = () => setDark(toggleTheme())

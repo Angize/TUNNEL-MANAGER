@@ -155,13 +155,7 @@ export function OperationsProvider({ children, navigate }) {
     await refreshAfterMutation()
   }, [refreshAfterMutation])
 
-  const open = useCallback(id => navigate('operations', () => {
-    const hash = id ? '#operation=' + encodeURIComponent(id) : ''
-    if (location.hash !== hash) {
-      history.pushState(null, '', location.pathname + location.search + hash)
-      window.dispatchEvent(new Event('hashchange'))
-    }
-  }), [navigate])
+  const open = useCallback(id => navigate('operations', null, id), [navigate])
 
   return <Context.Provider value={{ ...data, previews, error, refresh, start, control, clearHistory, open }}>{children}</Context.Provider>
 }
