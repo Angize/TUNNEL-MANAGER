@@ -188,7 +188,7 @@ class ResponsivePanel(unittest.TestCase):
         page.get_by_role("alertdialog").locator("button.primary").click()
         expect(page.locator(".op-rows")).to_contain_text("اجرا نشد")
         release.set()
-        expect(page.locator(".op-counts")).to_contain_text("۱ موفق")
+        expect(page.locator(".op-counts")).to_contain_text("1 موفق")
         self.assertEqual(pending, [{"node": "3"}])
 
     def test_kernel_batch_survives_reload_and_restores_its_details_and_results(self):
@@ -224,13 +224,22 @@ class ResponsivePanel(unittest.TestCase):
         page.locator(".op-shortcut:visible").click()
         card = page.locator(".op-link")
         expect(card).to_contain_text("اعمال تیونینگ کرنل")
-        expect(card).to_contain_text("۴ از ۸۸")
+        expect(card).to_contain_text("4 از 88")
+        for width in (320, 390, 1280):
+            self.resize(width, 844)
+            for selector in (".op-back", ".op-tabs button", ".op-link", ".op-pill", ".op-stat", ".op-foot"):
+                font = page.locator(selector).first.evaluate("e => getComputedStyle(e).fontFamily")
+                self.assertEqual(font, page.evaluate("getComputedStyle(document.body).fontFamily"), selector)
+            self.assertTrue(page.evaluate("Array.from(document.fonts).some(f => f.family === 'Vazirmatn' && f.status === 'loaded')"))
+            self.assertNotRegex(page.locator(".op-page").inner_text(), r"[۰-۹٠-٩]")
+            self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+        self.resize(390, 844)
         if folder := os.environ.get("TNL_OP_SHOTS"):
             page.screenshot(path=str(Path(folder) / "implemented-list.png"), animations="disabled")
         card.click()
-        expect(page.locator(".op-counts")).to_contain_text("۸۳ در صف")
+        expect(page.locator(".op-counts")).to_contain_text("83 در صف")
         page.reload()
-        expect(page.locator(".op-counts")).to_contain_text("۴ موفق")
+        expect(page.locator(".op-counts")).to_contain_text("4 موفق")
         if folder:
             page.screenshot(path=str(Path(folder) / "implemented-detail.png"), animations="disabled")
         for width in (320, 390, 1280):
@@ -243,16 +252,23 @@ class ResponsivePanel(unittest.TestCase):
         expect(page.locator(".op-rows li")).to_have_count(1)
         page.get_by_role("button", name="توقف عملیات", exact=True).click()
         page.get_by_role("alertdialog").locator("button.primary").click()
-        expect(page.locator(".op-counts")).to_contain_text("۸۳ اجرا نشد")
+        expect(page.locator(".op-counts")).to_contain_text("83 اجرا نشد")
         release.set()
-        expect(page.locator(".op-counts")).to_contain_text("۵ موفق")
+        expect(page.locator(".op-counts")).to_contain_text("5 موفق")
         page.reload()
-        expect(page.locator(".op-counts")).to_contain_text("۸۳ اجرا نشد")
+        expect(page.locator(".op-counts")).to_contain_text("83 اجرا نشد")
         self.assertEqual(seen, ["1", "2", "3", "4", "5"])
         self.assertEqual(*receipts)
         self.assertEqual(len(h.ops.read({})["jobs"]), 1)
         page.get_by_role("button", name="همهٔ عملیات").click()
         expect(page.locator(".op-tabs button[aria-pressed=true]")).to_contain_text("پایان‌یافته")
+        self.resize(390, 844)
+        page.locator(".mtop button").last.click()
+        expect(page.locator("html")).to_have_class("dark")
+        expect(page.locator(".op-tabs button.on i")).to_have_text("1")
+        self.assertNotRegex(page.locator(".op-link").inner_text(), r"[۰-۹٠-٩]")
+        if folder:
+            page.screenshot(path=str(Path(folder) / "finished-dark.png"), animations="disabled")
 
     def test_node_bulk_actions_use_selected_nodes_and_report_failures(self):
         self.resize(390, 844)

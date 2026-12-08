@@ -1,14 +1,14 @@
 .op-page { max-width: 760px; margin-inline: auto; }
-.op-page h1, .op-page h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; }
-.op-page h1 { font-size: 1.45rem; }
 .op-page h2 { font-size: 1rem; margin: 0; }
 .op-page h1 .ic, .op-foot b, .op-stat b { color: var(--acc-tx); }
 .op-back { display: flex; align-items: center; gap: 6px; background: transparent; border: 0; padding: 4px; min-height: 44px; color: var(--sub); }
-.op-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 4px; border: 1px solid var(--edge); border-radius: 15px; background: var(--bar); margin-bottom: 16px; }
-.op-tabs button { border: 1px solid transparent; background: transparent; color: var(--sub); min-height: 44px; padding: 2px; font-size: 13px; font-weight: 700; border-radius: 11px; }
-.op-tabs button[aria-pressed=true] { border-color: var(--acc); color: var(--acc-tx); background: var(--accw); }
-.op-tabs b, .op-shortcut b { background: var(--accw); color: var(--acc-tx); border-radius: 8px; padding: 0 5px; font-size: 12px; }
-.op-card { display: block; width: 100%; margin-bottom: 12px; padding: 14px; text-align: start; color: var(--tx); }
+.op-tabs { margin-bottom: 16px; }
+.op-shortcut b { background: var(--accw); color: var(--acc-tx); border-radius: 8px; padding: 0 5px; font-size: 12px; }
+.op-card { display: block; width: 100%; text-align: start; color: var(--tx); }
+.op-page :where(button, input) { font-family: inherit; }
+.op-link, .op-back { font-size: 13.5px; cursor: pointer; }
+.op-grow > b { font-size: 14px; font-weight: 800; }
+.op-counts, .op-stat, .op-foot, .op-grow small { font-variant-numeric: tabular-nums; }
 .op-heading, .op-stat, .op-foot, .op-counts, .op-filters, .op-controls, .op-rows li { display: flex; align-items: center; gap: 8px; }
 .op-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; flex: none; background: var(--accw); color: var(--acc-tx); }
 .op-grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
