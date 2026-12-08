@@ -36,7 +36,10 @@
 .op-back > .ic { transform: scaleX(-1); }
 .op-filters { margin: 16px 0 8px; }
 .op-rows { list-style: none; margin: 4px 0 0; padding: 0; }
-.op-rows li { min-height: 47px; border-bottom: 1px solid var(--edge); }
+.op-rows li { position: relative; min-height: 47px; border-bottom: 1px solid var(--edge); }
+.op-row-link { background: transparent; border: 0; padding: 4px; color: var(--acc-tx); cursor: pointer; }
+.op-row-link::after { content: ''; position: absolute; inset: 0; border-radius: 6px; }
+.op-row-link:focus-visible::after { outline: 2px solid var(--acc-tx); }
 .op-result { margin-block: 4px; font-size: 12px; color: var(--sub); }
 .op-rows li:last-child { border: 0; }
 .op-focus:focus { outline: none; }

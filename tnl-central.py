@@ -13997,6 +13997,12 @@ class Operations:
             out["controls"] = []
         if details:
             out["rows"] = [{k: v for k, v in r.items() if k not in ("resources",)} for r in job["rows"].values()]
+            if job["scope"] in ("core", "tunnels") or job.get("transferStarted"):
+                for row in out["rows"]:
+                    link = get_link(row.get("link_id", row["id"]))
+                    if link:
+                        row["tunnel"] = {"id": link["id"], "name": link["name"],
+                                         "page": "core" if link["type"] == "core" else "tunnels"}
         return out
 
     def read(self, d):
@@ -14168,6 +14174,7 @@ def _act_operation(h):
             state = "wait" if h["waiting"] else {"done": "ok", "cancel": "skip"}.get(h["state"], h["state"])
             row = _operation_row(h["key"], h.get("name") or h["target"], state,
                                  h.get("error") or h.get("step") or h.get("note"), h["pct"])
+            row["link_id"] = h.get("link", h["key"].partition(":")[2])
             return [row], state in _OPERATION_FINISHED, ("stop",) if h["can"] and not h["cancel"] else (), {}
     return read
 
