@@ -22,7 +22,7 @@ function badge(job) {
   if (job.state !== 'done') return [job.state, job.stopped ? 'در حال توقف' : tabs[job.state]]
   if (job.counts.unknown) return ['unknown', statuses.unknown]
   if (job.counts.fail) return ['fail', 'پایان با خطا']
-  if (job.counts.skip) return ['skip', 'پایان با موارد اجرا‌نشده']
+  if (job.counts.skip) return ['skip', 'پایان با موارد اجرا نشده']
   return ['ok', 'انجام شد']
 }
 
@@ -83,9 +83,11 @@ function TaskDetails({ job, onBack, onNavigate }) {
       <Select aria-label="فیلتر وضعیت" value={filter} items={[{ v: '', label: 'همهٔ وضعیت‌ها' }, ...Object.entries(statuses).map(([v, label]) => ({ v, label }))]}
         onChange={v => { setFilter(v); setLimit(50) }} />
     </div>
-    <div className="card op-card">
-      <input type="search" className="op-search" value={query} placeholder="جستجوی نام…" aria-label="جستجوی نام"
+    <div className="toolbar">
+      <input type="search" className="search" value={query} placeholder="جستجوی نام…" aria-label="جستجوی نام"
         onChange={e => { setQuery(e.target.value); setLimit(50) }} />
+    </div>
+    <div className="card op-card">
       <ul className="op-rows">{rows.slice(0, limit).map(r => <li key={r.id}>
         <div className="op-grow"><bdi>{r.name}</bdi>{(job.action === 'ping' || job.action === 'speed') && !['run', 'wait'].includes(r.state)
           ? <div className="op-result"><ResultBody message={diagnosticResult(job.scope, r, job.action)} /></div>
