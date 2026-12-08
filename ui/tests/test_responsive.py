@@ -87,6 +87,153 @@ class ResponsivePanel(unittest.TestCase):
         }""", arg=button.element_handle()).json_value()
         self.page.mouse.click(point["x"], point["y"])
 
+    def test_core_bulk_keeps_tunnel_actions_and_sends_the_tunnel_id(self):
+        self.resize(390, 844)
+        page = self.page
+        link = dict(id="raw1", name="core1", type="core", transport="raw", a_node="a", b_node="b",
+                    a_name="alpha", b_name="beta", a_ip="192.0.2.1", b_ip="192.0.2.2",
+                    subnet="192.168.1.0/24", tunnel_id=1, server_side="a")
+        page.route("**/api/fleet?kind=core*", lambda r: r.fulfill(json=dict(links=[link], total=1)))
+        posted = []
+        def reset(route):
+            posted.append(route.request.post_data_json)
+            route.fulfill(json={"ok": True})
+        page.route("**/api/traffic-reset", reset)
+        page.locator(".tabbar button").nth(2).click()
+        page.locator(".lseg button").nth(1).click()
+        expect(page.locator(".lpane:not([inert]) [data-rid=raw1]")).to_be_visible()
+        page.locator(".lpane:not([inert]) .bulkbtn").click()
+        page.locator(".bulkbar .all").click()
+        page.locator(".bulkbar .go").click()
+        menu = page.get_by_role("dialog", name="عملیات روی 1 تونل")
+        expect(menu.locator(".btile")).to_have_count(6)
+        menu.get_by_role("button", name="ریستِ حجم").click()
+        page.get_by_role("alertdialog").locator("button.primary").click()
+        expect(page.locator(".toasts")).to_contain_text("1 از 1 انجام شد")
+        self.assertEqual(posted, [{"id": "raw1"}])
+
+    def test_node_bulk_filters_the_selection_and_stops_before_the_next_node(self):
+        page = self.page
+        self.resize(360, 800)
+        nodes = self.data["nodes"]["nodes"]
+        def listing(route):
+            from urllib.parse import parse_qs
+            query = parse_qs(urlsplit(route.request.url).query).get("q", [""])[0]
+            rows = nodes[2:4] if query == "sample" else nodes
+            route.fulfill(json=dict(nodes=rows, uptime_window=24))
+        page.route("**/api/nodes?*", listing)
+        pending = []
+        page.route("**/api/traffic-reset", lambda route: pending.append(route))
+        page.locator(".tabbar button").nth(1).click()
+        page.locator(".bulkbtn:visible").click()
+        bar = page.locator(".bulkbar:not(.leaving)")
+        bar.locator(".all").click()
+        page.locator(".toolbar:visible input").fill("sample")
+        expect(bar.locator(".cnt")).to_have_text("2 از 2")
+        bar.locator(".go").click()
+        menu = page.get_by_role("dialog")
+        expect(menu.locator(".bss")).to_contain_text("node-3")
+        expect(menu.locator(".bss")).not_to_contain_text("node-1")
+        menu.get_by_role("button", name="ریست ترافیک").click()
+        page.get_by_role("alertdialog").locator("button.primary").click()
+        stop = page.locator(".bulkrun:visible").get_by_role("button", name="توقف")
+        expect(stop).to_be_visible()
+        stop.click()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0].request.post_data_json, {"node": "3"})
+        pending[0].fulfill(json={"ok": True})
+        expect(page.locator(".toasts")).to_contain_text("1 لغو شد")
+        self.assertEqual(len(pending), 1)
+
+    def test_node_bulk_actions_use_selected_nodes_and_report_failures(self):
+        self.resize(390, 844)
+        page = self.page
+        nodes = list(self.data["nodes"]["nodes"])
+        requests = []
+        page.route("**/api/nodes?*", lambda r: r.fulfill(json=dict(nodes=nodes, uptime_window=24)))
+
+        def run(route):
+            path = urlsplit(route.request.url).path.split("/")[-1]
+            body = route.request.post_data_json
+            requests.append((path, body))
+            if path == "node-test":
+                ok = body["id"] == "1"
+                route.fulfill(json=dict(ok=ok, info=dict(hostname="alpha", rtt_ms=31, error="timeout")))
+            elif path == "node-kernel-tune":
+                applying = body["action"] == "apply"
+                overrides = [{"key": "net.core.rmem_max"}] if applying and body["id"] == "1" else []
+                route.fulfill(json=dict(ok=True, active=applying, overridden=overrides))
+            elif path == "node-del" and body["id"] == "1":
+                route.fulfill(json=dict(ok=False, offer="cdn_skip", error="خطای پاک‌سازی"))
+            else:
+                if path == "node-del":
+                    nodes[:] = [n for n in nodes if n["id"] != body["id"]]
+                route.fulfill(json=dict(ok=True))
+
+        for path in ("node-test", "traffic-reset", "node-kernel-tune", "node-del"):
+            page.route("**/api/" + path, run)
+
+        page.locator(".tabbar button").nth(1).click()
+        cards = page.locator(".node.acc")
+        expect(cards).to_have_count(6)
+        start = page.locator(".bulkbtn:visible")
+        bar = page.locator(".bulkbar:not(.leaving)")
+        menu = page.get_by_role("dialog")
+        confirm = page.get_by_role("alertdialog")
+        def select():
+            start.click()
+            expect(bar.locator(".go")).to_be_disabled()
+            bar.locator(".all").click()
+            expect(cards.locator(".selck.on")).to_have_count(6)
+            bar.locator(".all").click()
+            cards.nth(0).locator(".chead").press("Space")
+            cards.nth(2).locator(".chead").click()
+            bar.locator(".go").click()
+            expect(menu).to_have_accessible_name("عملیات روی 2 نود")
+            expect(menu.locator(".bss")).to_contain_text("node-3")
+            expect(menu.locator(".btile")).to_have_count(4)
+
+        select()
+        if folder := os.environ.get("TNL_FIX_SHOTS"):
+            page.screenshot(path=str(Path(folder) / "node-bulk-mobile.png"), animations="disabled")
+        menu.get_by_role("button", name="تستِ پینگ").click()
+        expect(page.locator(".toasts")).to_contain_text("1 از 2 وصل")
+        self.assertCountEqual(requests, [("node-test", {"id": i}) for i in ("1", "3")])
+        cards.nth(0).locator(".chead").click()
+        expect(cards.nth(0)).to_contain_text("31ms")
+
+        for key, title, action, yes in (
+            ("traffic-reset", "ریست ترافیک", None, "صفر کردن شمارنده‌ها"),
+            ("node-kernel-tune", "تیونینگ کرنل", "apply", "اعمال تیونینگ"),
+            ("node-kernel-tune", "تیونینگ کرنل", "revert", "بازگرداندن تنظیمات"),
+            ("node-del", "حذف نود", None, "حذف نودهای انتخاب‌شده"),
+        ):
+            requests.clear()
+            select()
+            menu.get_by_role("button", name=title, exact=True).click()
+            if action:
+                menu.get_by_role("button", name="بازگشت").click()
+                menu.get_by_role("button", name=title).click()
+                menu.get_by_role("button", name="فعال‌کردن تیونینگ" if action == "apply" else "بازگرداندن تنظیمات کرنل").click()
+            if key == "node-del":
+                expect(confirm).to_contain_text("تونل‌های وابسته")
+                confirm.get_by_role("button", name="انصراف").click()
+                expect(bar).to_be_visible()
+                self.assertEqual(requests, [])
+                bar.locator(".go").click()
+                menu.get_by_role("button", name=title).click()
+            confirm.get_by_role("button", name=yes, exact=True).click()
+            expect(start).to_be_visible()
+            bodies = [{"node": i} if key == "traffic-reset" else {"id": i, "action": action}
+                      if action else {"id": i, "force": False} for i in ("1", "3")]
+            self.assertEqual(requests, [(key, body) for body in bodies])
+            if action == "apply":
+                expect(page.locator(".toasts")).to_contain_text("1 خطا")
+        expect(cards).to_have_count(5)
+        expect(cards.nth(0)).to_contain_text("node-1")
+        expect(page.locator(".toasts")).to_contain_text("خطای پاک‌سازی")
+        self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+
     def test_directional_carrier_ip_and_transit_are_submitted_from_the_form(self):
         self.resize(390, 844)
         nodes = [{"id": n, "name": label} for n, label in (("i", "DE01"), ("a", "SHATEL"), ("b", "RESP-1"))]

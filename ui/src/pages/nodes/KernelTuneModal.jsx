@@ -3,7 +3,7 @@ import Modal from '../../components/Modal.jsx'
 import modalLoading from '../../components/ModalLoading.jsx'
 import NodeTile from './NodeTile.jsx'
 import { T } from '../../i18n/fa.js'
-import { apiPost } from '../../lib/api.js'
+import { changeKernelTune } from './nodeActions.js'
 import { postError, readError } from '../../lib/errors.js'
 import { toast } from '../../lib/toast.js'
 import Msg from '../../components/Msg.jsx'
@@ -27,7 +27,7 @@ export default function KernelTuneModal({ node, onClose }) {
 
   useEffect(() => {
     let alive = true
-    apiPost('node-kernel-tune', { id: node.id, action: 'status' })
+    changeKernelTune(node.id, 'status')
       .then((r) => {
         if (!alive) return
         if (!(r.ok && r.d.ok)) {
@@ -53,7 +53,7 @@ export default function KernelTuneModal({ node, onClose }) {
   const run = async (action) => {
     setBusy(true)
     setMessage({ cls: '', text: T('kt_working') })
-    const r = await apiPost('node-kernel-tune', { id: node.id, action })
+    const r = await changeKernelTune(node.id, action)
     if (r.ok && r.d.ok) {
       toast(action === 'apply' ? T('kt_enabled') : T('kt_disabled'), 'ok')
       setStatus(r.d)

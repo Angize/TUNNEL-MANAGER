@@ -4,18 +4,21 @@ import CardBody from './CardBody.jsx'
 import Chevron from './Chevron.jsx'
 import { isCardOpen, subscribeOpenCards, toggleCard } from '../lib/openCards.js'
 import useDragging from '../lib/useDragging.js'
-import { pressable } from '../lib/keys.js'
+import { checkable, pressable } from '../lib/keys.js'
 
-export default function AccordionCard({ id, kind, className, head, headerControl, beforeBody, children }) {
+export default function AccordionCard({ id, kind, className, head, sel, headerControl, beforeBody, children }) {
   const [open, setOpen] = useState(() => isCardOpen(id))
   const dragging = useDragging(id)
 
   useEffect(() => subscribeOpenCards(() => setOpen(isCardOpen(id))), [id])
 
-  const heading = <div className="chead" aria-expanded={open} {...pressable(() => toggleCard(id))}>
-    {kind ? <Grip /> : null}
+  const controls = sel
+    ? checkable('checkbox', sel.picked, () => sel.pick(id))
+    : { ...pressable(() => toggleCard(id)), 'aria-expanded': open }
+  const heading = <div className="chead" {...controls}>
+    {kind && !sel ? <Grip /> : null}
     {head}
-    <Chevron />
+    {sel ? null : <Chevron />}
   </div>
 
   return (

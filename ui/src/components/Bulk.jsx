@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from './Icon.jsx'
 import { BULK_ACTIONS, bulkNames } from '../lib/useBulk.js'
 import { T, TF } from '../i18n/fa.js'
+import { restoreFocus, trapTab } from '../lib/focusTrap.js'
 import { leaveGhost } from '../lib/leaveGhost.js'
 import './bulk.css'
 
@@ -10,11 +11,10 @@ export function BulkButton({ bulk }) {
   const ran = useRef(false)
   if (bulk.run) ran.current = true
   if (bulk.run) {
-    const { key, i, k } = bulk.run
-    const action = BULK_ACTIONS.find((a) => a.key === key)
+    const { key, icon, i, k } = bulk.run
     return (
       <div className="bulkrun">
-        <Icon name={action.icon} />
+        <Icon name={icon} />
         <span className="tx">{T('bulk_p_' + key) + ' ' + i + ' ' + T('bulk_of') + ' ' + k}</span>
         <span className="bar">
           <i style={{ width: Math.round((100 * i) / Math.max(k, 1)) + '%' }} />
@@ -38,9 +38,9 @@ export function BulkButton({ bulk }) {
   )
 }
 
-export function SelBox({ on }) {
+export function SelBox({ on, decorative }) {
   return (
-    <span className={'selck' + (on ? ' on' : '')} role="checkbox" aria-checked={on ? 'true' : 'false'}>
+    <span className={'selck' + (on ? ' on' : '')} role={decorative ? undefined : 'checkbox'} aria-checked={decorative ? undefined : on} aria-hidden={decorative}>
       <Icon name="check" />
     </span>
   )
@@ -82,7 +82,10 @@ export function BulkBar({ bulk, active }) {
   return bulk.selecting && active ? <Bar bulk={bulk} /> : null
 }
 
-function Sheet({ bulk, links, core }) {
+function Sheet({ bulk, links, core, actions = BULK_ACTIONS, titleKey = 'bulk_title' }) {
+  const [group, setGroup] = useState(null)
+  const box = useRef(null)
+  const cancel = useRef(null)
   const close = bulk.closeSheet
   const veil = useRef(null)
   useEffect(() => {
@@ -98,8 +101,17 @@ function Sheet({ bulk, links, core }) {
     return () => leaveGhost(node)
   }, [])
 
+  useEffect(() => {
+    const opener = document.activeElement
+    return () => restoreFocus(opener)
+  }, [])
+
+  useEffect(() => {
+    cancel.current?.focus()
+  }, [group])
+
   const chosen = (links || []).filter((l) => bulk.picked.has(l.id))
-  const actions = BULK_ACTIONS.filter((a) => core || !a.coreOnly)
+  const choices = group ? group.choices : actions.filter((a) => core || !a.coreOnly)
 
   return createPortal(
     <div
@@ -109,17 +121,17 @@ function Sheet({ bulk, links, core }) {
         if (e.target === e.currentTarget) close()
       }}
     >
-      <div className="bsheet">
-        <div className="bst">{TF('bulk_title', { k: chosen.length })}</div>
+      <div ref={box} onKeyDown={e => trapTab(e, box.current)} className="bsheet" role="dialog" aria-modal="true" aria-label={TF(titleKey, { k: chosen.length })}>
+        <div className="bst">{group ? T('bulk_t_' + group.key) : TF(titleKey, { k: chosen.length })}</div>
         <div className="bss">{bulkNames(chosen)}</div>
-        <div className="btiles">
-          {actions.map((a, i) => (
+        <div className={'btiles' + (choices.length === 4 || choices.length === 2 ? ' pairs' : '')}>
+          {choices.map((a, i) => (
             <button
               key={a.key}
               type="button"
               className={'btile t-' + a.tone}
               style={{ '--i': i }}
-              onClick={() => bulk.perform(a)}
+              onClick={() => a.choices ? setGroup(a) : bulk.perform(a)}
             >
               <span className="chip">
                 <Icon name={a.icon} />
@@ -128,8 +140,8 @@ function Sheet({ bulk, links, core }) {
             </button>
           ))}
         </div>
-        <button type="button" className="bcancel" onClick={close}>
-          {T('cancel')}
+        <button type="button" ref={cancel} className="bcancel" onClick={group ? () => setGroup(null) : close}>
+          {group ? T('nd_bulk_back') : T('cancel')}
         </button>
       </div>
     </div>,

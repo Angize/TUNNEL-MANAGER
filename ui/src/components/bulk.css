@@ -215,6 +215,10 @@
   gap: 6px;
 }
 
+.btiles.pairs {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .btile {
   --c: var(--tx);
   border: 1px solid var(--edge);

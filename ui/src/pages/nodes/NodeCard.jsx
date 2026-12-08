@@ -1,4 +1,6 @@
-import { memo, useState } from 'react'
+import { memo, useCallback, useEffect, useState } from 'react'
+import { SelBox } from '../../components/Bulk.jsx'
+import { changeKernelTune, deleteNode, resetNodeTraffic } from './nodeActions.js'
 import AccordionCard from '../../components/AccordionCard.jsx'
 import Icon from '../../components/Icon.jsx'
 import ActBtn from '../../components/ActBtn.jsx'
@@ -33,6 +35,8 @@ function NodeTraffic({ traffic }) {
 
 function NodeCard({
   node,
+  sel,
+  register,
   windowHours,
   onToggle,
   onChanged,
@@ -61,17 +65,17 @@ function NodeCard({
     withToggle('toggle', () => onToggle(node))
   }
 
-  const test = async () => {
+  const test = useCallback(async () => {
     const r = await withBusy('test', () => {
       setMessage({ cls: '', text: T('test_testing') })
       return apiPost('node-test', { id: node.id })
     })
-    if (!r) return
+    if (!r) return 'bad'
     if (!r.ok) {
       setMessage({ cls: 'err', text: readError(r) })
-      return
+      return 'bad'
     }
-    const probe = r.d.info
+    const probe = r.d.info || {}
     if (r.d.ok) {
       const ms = probe.rtt_ms
       setMessage({
@@ -79,14 +83,15 @@ function NodeCard({
         check: true,
         text: T('online') + ' — ' + (probe.hostname || '') + (ms != null ? ' · ' + ms + 'ms' : ''),
       })
-      return
+      return 'ok'
     }
-    setMessage({ cls: 'err', text: T('offline') + ': ' + (translateError(probe.error) || T('not_available')) })
-  }
+    setMessage({ cls: 'err', text: T('offline') + ': ' + (translateError(probe.error || r.d.error) || T('not_available')) })
+    return 'bad'
+  }, [node.id, withBusy])
 
   const resetTraffic = async () => {
     if (!(await confirmBox(T('nreset_confirm'), T('reset_yes')))) return
-    const r = await withBusy('reset', () => apiPost('traffic-reset', { node: node.id }))
+    const r = await withBusy('reset', () => resetNodeTraffic(node.id))
     if (!r) return
     if (r.ok && r.d.ok) {
       toast(T('t_reset_done'), 'ok')
@@ -96,15 +101,41 @@ function NodeCard({
     toast(postError(r), 'err')
   }
 
+  useEffect(() => register(node.id, (key) => {
+    if (key === 'ping') return test()
+    return withBusy(key, async () => {
+      let r
+      if (key === 'nodeReset') r = await resetNodeTraffic(node.id)
+      else if (key === 'deleteNode') r = await deleteNode(node.id)
+      else r = await changeKernelTune(node.id, key)
+      if (!r.ok || !r.d.ok) {
+        const err = postError(r)
+        setMessage({ cls: 'err', text: err })
+        return err
+      }
+      if (key === 'apply' || key === 'revert') {
+        const warning = r.d.active !== (key === 'apply') ? T('nd_bulk_tune_state')
+          : key === 'apply' && r.d.overridden.length ? T('kt_on_changed') : ''
+        if (warning) {
+          setMessage({ cls: 'err', text: warning })
+          return warning
+        }
+      }
+      setMessage(null)
+      if (r.d.msg) toast(translateError(r.d.msg), 'err')
+      return ''
+    })
+  }), [node.id, register, test, withBusy])
+
   const head = (
     <>
-      <div
+      {sel ? <SelBox on={sel.picked} decorative /> : <div
         className={'tsw' + (enabled ? ' on' : '') + (toggleBusy ? ' busy' : '')}
         aria-busy={!!toggleBusy}
         aria-label={T('nd_toggle')}
         title={T('nd_toggle')}
         {...checkable('switch', enabled, toggle)}
-      />
+      />}
       <span
         className={'ndot ' + dot}
         title={node.online ? T('online') : node.pending ? T('pending_check') : T('offline')}
@@ -126,7 +157,7 @@ function NodeCard({
           <span className="muted mono nmtxt" dir="ltr">
             {node.host}:{node.port}
           </span>
-          {node.moved_to ? (
+          {node.moved_to && !sel ? (
             <button
               type="button"
               className="mvwarn"
@@ -149,7 +180,8 @@ function NodeCard({
     <AccordionCard
       id={node.id}
       kind="nodes"
-      className={'node acc' + (enabled ? '' : ' off')}
+      sel={sel}
+      className={'node acc' + (enabled ? '' : ' off') + (sel?.picked ? ' sel' : '')}
       head={head}
       beforeBody={<NodeTraffic traffic={node.traffic} />}
     >
