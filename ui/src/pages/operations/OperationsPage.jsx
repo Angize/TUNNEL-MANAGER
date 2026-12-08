@@ -7,6 +7,8 @@ import { apiGet } from '../../lib/api.js'
 import { readError } from '../../lib/errors.js'
 import { fmtClock, fmtDay, formatNumber } from '../../lib/num.js'
 import { getLS } from '../../lib/storage.js'
+import { setPageQuery } from '../../lib/pageQuery.js'
+import { openCard } from '../../lib/openCards.js'
 import { useOperations, operationInfo } from '../../state/Operations.jsx'
 import { useOpenTransfer } from '../../state/NodeJobs.jsx'
 import { toast } from '../../lib/toast.js'
@@ -91,6 +93,11 @@ function TaskDetails({ job, onBack, onNavigate }) {
           ? <div className="op-result"><ResultBody message={diagnosticResult(job.scope, r, job.action)} /></div>
           : r.detail && <small>{r.detail}</small>}</div>
         <span className={'op-state ' + r.state}>{statuses[r.state]}{r.state === 'run' && r.pct > 0 ? ' · ' + formatNumber(r.pct) + '٪' : ''}</span>
+        {r.tunnel && <button type="button" className="op-row-link" aria-label={'مشاهدهٔ تونل ' + r.tunnel.name}
+          onClick={() => onNavigate(r.tunnel.page, () => {
+            setPageQuery(r.tunnel.page, '"' + r.tunnel.name + '"')
+            openCard(r.tunnel.id)
+          })}><Icon name="back" /></button>}
       </li>)}</ul>
       {!rows.length && <p className="muted">موردی پیدا نشد.</p>}
       {rows.length > limit && <button className="ghost" onClick={() => setLimit(limit + 50)}>نمایش بیشتر</button>}

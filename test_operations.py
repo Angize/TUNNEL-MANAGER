@@ -149,6 +149,23 @@ class OperationTests(unittest.TestCase):
             for jid in jobs + [conflict]:
                 self.h.end(jid)
 
+    def test_only_live_tunnel_rows_resolve_to_cards_in_observed_operations(self):
+        h = self.h
+        h.stack.enter_context(patch.object(p._LINKS, "snap", p._Snap([dict(id="lid", name="core1", type="core")])))
+        card = {"id": "lid", "name": "core1", "page": "core"}
+        for key, fields in (("new:task", {"link": "lid"}), ("link:lid", {}), ("new:no-link", {"link": ""})):
+            handle = dict(key=key, target="core1", waiting=False, state="done", pct=100, can=False, **fields)
+            p._operation_watch(key, "core", "editLink" if key.startswith("link:") else "createLink", key, p._act_operation(handle))
+            row = h.detail(key)["rows"][0]
+            self.assertEqual(row.get("tunnel"), None if key == "new:no-link" else card)
+        row = p._operation_row("lid", "core1", "ok")
+        for transferred in (False, True):
+            jid = "transfer-" + str(transferred)
+            h.ops.observe(jid, "nodes", "transfer", [row], True, transferStarted=transferred)
+            self.assertEqual(h.detail(jid)["rows"][0].get("tunnel"), card if transferred else None)
+        with patch.object(p._LINKS, "snap", p._Snap([dict(id="other", name="core1", type="core")])):
+            self.assertNotIn("tunnel", h.detail("link:lid")["rows"][0])
+
     def test_stop_skips_waiting_and_keeps_real_result_for_dispatched_node(self):
         release = threading.Event()
         seen = []

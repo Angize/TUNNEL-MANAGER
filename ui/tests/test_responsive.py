@@ -908,6 +908,36 @@ class ResponsivePanel(unittest.TestCase):
             self.assertTrue(markup)
             self.assertNotEqual(markup, queue)
 
+    def test_operation_tunnel_rows_open_the_exact_core_or_system_card(self):
+        page = self.page
+        self.resize(390, 844)
+        h = self.task_engine()
+        links = [dict(id=name, name=name, type=kind, a_node="1", b_node="2", a_name="A", b_name="B",
+                      a_ip="192.0.2.1", b_ip="192.0.2.2", enabled=True, transport="raw", raw_profile="ah",
+                      subnet="192.168.1.0/24", tunnel_id=1)
+                 for name, kind in (("core1", "core"), ("core10", "core"), ("native1", "gre"), ("native10", "gre"))]
+        h.stack.enter_context(patch.object(p._LINKS, "snap", p._Snap(links)))
+        h.stack.enter_context(patch.object(p, "api_traffic_reset", lambda _: {"ok": True}))
+        def listing(request):
+            args = parse_qs(urlsplit(request.request.url).query)
+            kind = args["kind"][0]
+            query = args.get("q", [""])[0]
+            matches = [link for link in links if (link["type"] == "core") == (kind == "core")
+                       and p._q_match(query, [link["name"]])]
+            request.fulfill(json={"links": matches, "total": len(matches)})
+        page.route("**/api/fleet?*", listing)
+        for index, scope in ((0, "core"), (2, "tunnels")):
+            name = links[index]["name"]
+            jid = h.post("reset", [name], scope)
+            h.end(jid)
+            page.goto(ORIGIN + "#operation=" + jid)
+            page.get_by_role("button", name="مشاهدهٔ تونل " + name, exact=True).wait_for()
+            page.locator(".op-rows li").first.click(position={"x": 40, "y": 15})
+            pane = page.locator(".lpane:not([inert])").filter(has=page.locator("[data-rid]"))
+            expect(pane.locator(".toolbar input")).to_have_value('"' + name + '"')
+            expect(pane.locator("[data-rid]")).to_have_count(1)
+            expect(pane.locator(f'[data-rid="{name}"] .chead')).to_have_attribute("aria-expanded", "true")
+
     def test_core_diagnostic_previews_expire_and_history_survives_reload(self):
         self.check_tunnel_previews("core", "core", 1)
 
