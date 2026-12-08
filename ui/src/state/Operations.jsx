@@ -117,6 +117,11 @@ export function OperationsProvider({ children, navigate }) {
     }
   }, [refresh])
 
+  const refreshAfterMutation = useCallback(async () => {
+    if (pending.current) await pending.current
+    await refresh()
+  }, [refresh])
+
   const start = useCallback(async (scope, action, ids, extra = {}) => {
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('')
     submitted.current.add(id)
@@ -128,11 +133,10 @@ export function OperationsProvider({ children, navigate }) {
       toast(postError(response), 'err')
       return false
     }
-    if (pending.current) await pending.current
-    await refresh()
+    await refreshAfterMutation()
     wake.current()
     return response.d.job
-  }, [refresh])
+  }, [refreshAfterMutation])
 
   const control = useCallback(async (job, command) => {
     if (command === 'stop') {
@@ -142,9 +146,14 @@ export function OperationsProvider({ children, navigate }) {
     }
     const r = await apiPost('operation-control', { id: job.id, command })
     if (!r.ok || !r.d.ok) toast(postError(r), 'err')
-    if (pending.current) await pending.current
-    await refresh()
-  }, [refresh])
+    await refreshAfterMutation()
+  }, [refreshAfterMutation])
+
+  const clearHistory = useCallback(async () => {
+    const r = await apiPost('operations-clear', {})
+    if (!r.ok || !r.d.ok) throw Error(postError(r))
+    await refreshAfterMutation()
+  }, [refreshAfterMutation])
 
   const open = useCallback(id => navigate('operations', () => {
     const hash = id ? '#operation=' + encodeURIComponent(id) : ''
@@ -154,7 +163,7 @@ export function OperationsProvider({ children, navigate }) {
     }
   }), [navigate])
 
-  return <Context.Provider value={{ ...data, previews, error, refresh, start, control, open }}>{children}</Context.Provider>
+  return <Context.Provider value={{ ...data, previews, error, refresh, start, control, clearHistory, open }}>{children}</Context.Provider>
 }
 
 const actions = {

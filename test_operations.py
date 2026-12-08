@@ -21,11 +21,17 @@ class MemoryJournal:
         return list(self.hashes)
 
     def hgetall(self, key):
-        return dict(self.hashes[key])
+        return dict(self.hashes.get(key, {}))
+
+    def hexists(self, key, field):
+        return field in self.hashes.get(key, {})
 
     def pipeline(self, transaction):
         pending = []
         class Pipe:
+            def delete(_, *keys):
+                pending.extend((key, None) for key in keys)
+
             def hset(_, key, mapping):
                 pending.append((key, mapping))
 
@@ -40,6 +46,9 @@ class MemoryJournal:
 
             def execute(_):
                 for key, fields in pending:
+                    if fields is None:
+                        self.hashes.pop(key, None)
+                        continue
                     stored = self.hashes.setdefault(key, {})
                     if isinstance(fields, tuple):
                         for name in fields:
@@ -112,6 +121,47 @@ class OperationTests(unittest.TestCase):
     def setUp(self):
         self.h = OperationHarness()
         self.addCleanup(self.h.close)
+
+    def test_clear_history_preserves_pending_work_and_cannot_replay_deleted_operations(self):
+        h = self.h
+        dispatched = []
+        release = threading.Event()
+        def ping(request):
+            dispatched.append(request["id"])
+            if request["id"] == "2":
+                release.wait(5)
+            return dict(ok=True, info={"rtt_ms": 8})
+        with patch.object(p, "api_node_test", ping):
+            completed = h.post("ping", ["1"])
+            h.end(completed)
+            h.ops.observe("batch-history", "nodes", "installBatch", [p._operation_row("0", "test", "fail")], True)
+            active = h.post("ping", ["2"])
+            queued = h.post("ping", ["2"])
+            try:
+                h.until(lambda: h.detail(active)["state"] == "run")
+                version = h.ops.read({})["version"]
+                self.assertEqual(h.ops.clear_history({}), {"ok": True, "cleared": 2})
+                current = h.ops.read({"since": version})
+                self.assertEqual({j["id"]: j["state"] for j in current["jobs"]}, {active: "run", queued: "wait"})
+                self.assertNotIn("1", current["latest"]["nodes"])
+                self.assertEqual(h.ops.clear_history({})["cleared"], 0)
+                self.assertEqual(h.store.hgetall(h.prefix + completed), {"cleared": "1"})
+                self.assertEqual(h.store.hgetall(h.prefix + "batch-history"), {})
+                with self.assertRaises(p.Bad):
+                    h.detail(completed)
+                with self.assertRaises(p.Bad):
+                    h.post("ping", ["1"], id=completed)
+            finally:
+                release.set()
+            h.end(active)
+            h.end(queued)
+        recovered = p.Operations()
+        with patch.object(p, "OPERATION_SLOTS", 0):
+            recovered.boot()
+        self.assertEqual({j["id"] for j in recovered.read({})["jobs"]}, {active, queued})
+        with self.assertRaises(p.Bad):
+            recovered.submit(dict(id=completed, scope="nodes", action="ping", ids=["1"]))
+        self.assertEqual(dispatched, ["1", "2", "2"])
 
     def test_queue_keeps_work_after_readers_leave_and_does_not_repeat_submission(self):
         ids = [str(n) for n in range(1, 89)]
