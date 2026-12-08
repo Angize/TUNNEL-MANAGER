@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../components/Icon.jsx'
 import SearchField from '../components/SearchField.jsx'
 import { T } from '../i18n/fa.js'
+import { restoreFocus, trapTab } from '../lib/focusTrap.js'
 import { apiGet } from '../lib/api.js'
 import { setPageQuery } from '../lib/pageQuery.js'
 import { runCommand } from '../lib/pageCommand.js'
@@ -17,6 +18,7 @@ export default function CommandPalette({ dark, onNavigate, onToggleTheme, onClos
   const input = useRef(null)
 
   useEffect(() => {
+    const opener = document.activeElement
     let alive = true
     apiGet('node-names')
       .then((r) => alive && setNodes(r.nodes))
@@ -27,6 +29,7 @@ export default function CommandPalette({ dark, onNavigate, onToggleTheme, onClos
     if (input.current) input.current.focus()
     return () => {
       alive = false
+      restoreFocus(opener)
     }
   }, [])
 
@@ -144,6 +147,7 @@ export default function CommandPalette({ dark, onNavigate, onToggleTheme, onClos
       if (item) item.act()
     } else if (e.key === 'Escape') {
       e.preventDefault()
+      e.stopPropagation()
       onClose()
     }
   }
@@ -157,11 +161,14 @@ export default function CommandPalette({ dark, onNavigate, onToggleTheme, onClos
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="pal">
+      <div className="pal" role="dialog" aria-modal="true" aria-label={T('pal_search')} onKeyDown={e => {
+        if (e.key === 'Tab') trapTab(e, e.currentTarget)
+        else if (e.key === 'Escape') { e.stopPropagation(); onClose() }
+      }}>
         <div className="palin">
           <Icon name="search" />
           <SearchField
-            inputRef={input}
+            inputRef={input} role="combobox" aria-expanded="true" aria-controls="palette-items" aria-activedescendant={items[index] ? 'palette-item-' + index : undefined}
             className=""
             placeholder={T('pal_search')}
             autoComplete="off"
@@ -171,7 +178,7 @@ export default function CommandPalette({ dark, onNavigate, onToggleTheme, onClos
           />
           <kbd>Esc</kbd>
         </div>
-        <div className="pallist" ref={list}>
+        <div className="pallist" id="palette-items" role="listbox" ref={list}>
           {items.length ? (
             groups.map(([title, rows]) => (
               <div key={title}>
@@ -181,6 +188,7 @@ export default function CommandPalette({ dark, onNavigate, onToggleTheme, onClos
                   const at = cursor
                   return (
                     <div
+                      id={'palette-item-' + at} role="option" aria-selected={at === index}
                       key={title + ':' + row.label + ':' + at}
                       className={'palrow' + (at === index ? ' sel' : '')}
                       onMouseEnter={() => setIndex(at)}
