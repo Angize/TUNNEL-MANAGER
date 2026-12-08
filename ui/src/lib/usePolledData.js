@@ -4,69 +4,50 @@ import { sameDeep } from './sameDeep.js'
 import { readError } from './errors.js'
 
 export default function usePolledData(load, key, active = true, onLoaded) {
-  const [data, setData] = useState(null)
+  const [result, setResult] = useState(null)
   const [progress, setProgress] = useState(0)
-  const [error, setError] = useState('')
-  const hasData = useRef(false)
-  const first = useRef(null)
-  const alive = useRef(true)
-  const latest = useRef(0)
-  const loader = useRef(load)
-  const loaded = useRef(onLoaded)
-  const keyNow = useRef(key)
-  const wasActive = useRef(active)
-
-  loader.current = load
-  loaded.current = onLoaded
-  keyNow.current = key
+  const current = useRef({})
+  const pending = useRef(null)
+  current.current = { key, load, onLoaded }
 
   const reload = useCallback(() => {
-    const cold = !hasData.current
-    if (cold && first.current && first.current.key === keyNow.current) return first.current.run
-    const mine = ++latest.current
-    const report = cold
-      ? (p) => {
-          if (mine === latest.current) setProgress(p)
-        }
-      : undefined
-    if (report) setProgress(0)
-    const run = (async () => {
-      let value
+    const { key, load } = current.current
+    if (pending.current && pending.current.key === key) return pending.current.run
+    const request = { key }
+    pending.current = request
+    const valid = () => pending.current === request && current.current.key === key
+    request.run = (async () => {
       try {
-        value = await loader.current(report)
+        const value = await load(p => { if (valid()) setProgress(p) })
+        if (!valid() || value === undefined) return
+        setResult(prev => {
+          const data = sameDeep(prev?.key === key ? prev?.data : null, value)
+          return prev && prev.key === key && !prev.error && prev.data === data ? prev : { key, data, error: '' }
+        })
+        current.current.onLoaded?.(value)
       } catch (e) {
-        if (alive.current && mine === latest.current && !hasData.current) setError(readError(e))
-        return
+        if (valid()) setResult({ key, data: null, error: readError(e) })
+      } finally {
+        if (pending.current === request) pending.current = null
       }
-      if (!alive.current || mine !== latest.current || value === undefined) return
-      hasData.current = true
-      setError('')
-      setData((prev) => sameDeep(prev, value))
-      if (loaded.current) loaded.current(value)
     })()
-    if (cold) {
-      first.current = { key: keyNow.current, run }
-      run.then(() => {
-        if (first.current && first.current.run === run) first.current = null
-      })
-    }
-    return run
+    return request.run
   }, [])
 
   useEffect(() => {
-    alive.current = true
-    reload()
-    return () => {
-      alive.current = false
-    }
-  }, [reload, key])
+    setProgress(0)
+    const timer = key ? setTimeout(reload, 240) : undefined
+    if (!timer) reload()
+    return () => { clearTimeout(timer); pending.current = null }
+  }, [key, reload])
 
+  const wasActive = useRef(active)
   useEffect(() => {
     if (active && !wasActive.current) reload()
     wasActive.current = active
-    if (!active) return undefined
-    return setPageRefresh(reload)
-  }, [reload, active])
+    if (active) return setPageRefresh(reload)
+  }, [active, reload])
 
-  return [data, reload, progress, error]
+  const match = result && result.key === key ? result : null
+  return [match?.data ?? null, reload, progress, match?.error || '']
 }

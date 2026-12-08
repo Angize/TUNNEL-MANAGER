@@ -2063,6 +2063,33 @@ class ResponsivePanel(unittest.TestCase):
             for i in range(columns, len(boxes)):
                 self.assertEqual(boxes[i][1], boxes[i - columns][1] + boxes[i - columns][3] + 12)
 
+
+    def test_failed_search_has_no_bulk_targets_and_retry_uses_the_current_query(self):
+        page = self.page
+        self.resize(390, 844)
+        rows = self.data["nodes"]["nodes"]
+        failed = True
+        def nodes(route):
+            if failed:
+                route.fulfill(status=503, json={"error": "temporary_failure"})
+            else:
+                route.fulfill(json={"nodes": rows[-1:], "uptime_window": 24})
+        page.route("**/api/nodes?q=sample", nodes)
+        page.locator(".tabbar button").nth(1).click()
+        expect(page.locator(".node[data-rid]")).to_have_count(len(rows))
+        page.locator(".bulkbtn:visible").click()
+        bar = page.locator(".bulkbar:not(.leaving)")
+        bar.locator(".all").click()
+        page.locator(".lpane:not([inert]) input.search").fill("sample")
+        retry = page.get_by_role("alert").get_by_role("button")
+        expect(retry).to_be_visible()
+        expect(page.locator(".node[data-rid]")).to_have_count(0)
+        expect(bar.locator(".go")).to_be_disabled()
+        failed = False
+        retry.click()
+        expect(page.locator(".node[data-rid]")).to_have_count(1)
+        expect(bar.locator(".cnt")).to_have_text("1 از 1")
+
     def test_save_is_reachable_on_long_api_page_after_resizing(self):
         self.page.locator(".nav .navi").nth(4).click()
         self.page.locator(".lseg:not(.nested) button").first.click()

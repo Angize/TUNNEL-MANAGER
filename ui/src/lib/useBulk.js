@@ -42,12 +42,13 @@ export default function useBulk({ list, command, scope }) {
   const ready = list !== null
 
   useEffect(() => {
+    if (!ready) return
     const live = new Set(idsKey ? idsKey.split(' ') : [])
     setPicked((prev) => {
       const next = new Set([...prev].filter((id) => live.has(id)))
       return next.size === prev.size ? prev : next
     })
-  }, [idsKey])
+  }, [idsKey, ready])
 
   const start = useCallback(() => {
     if (sending.current) return
@@ -125,7 +126,7 @@ export default function useBulk({ list, command, scope }) {
 
   return {
     selecting,
-    picked,
+    picked: ready ? picked : new Set(),
     jobs: operations.jobs.filter(j => j.scope === scope && j.bulk && !j.ended),
     details: operations.open,
     sheet,
