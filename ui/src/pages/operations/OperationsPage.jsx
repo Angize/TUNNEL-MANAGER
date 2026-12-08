@@ -3,6 +3,7 @@ import Icon from '../../components/Icon.jsx'
 import Select from '../../components/Select.jsx'
 import { apiGet } from '../../lib/api.js'
 import { readError } from '../../lib/errors.js'
+import { fmtClock, fmtDay, formatNumber } from '../../lib/num.js'
 import { getLS } from '../../lib/storage.js'
 import { useOperations, operationTitle } from '../../state/Operations.jsx'
 import { useOpenTransfer } from '../../state/NodeJobs.jsx'
@@ -14,8 +15,6 @@ const statuses = { run: 'در حال اجرا', wait: 'در صف', ok: 'موفق
 const units = { nodes: 'نود', core: 'تونل', tunnels: 'تونل', proxies: 'پروکسی', directional: 'مسیر' }
 const icons = { apply: 'tune', revert: 'tune', updateCore: 'cpu', updateAgent: 'deploy', installBatch: 'addNode',
   install: 'addNode', transfer: 'nodeTransfer', ping: 'probe', speed: 'speed', nodeReset: 'reset', deleteNode: 'trash' }
-const digits = new Intl.NumberFormat('fa-IR')
-const f = n => digits.format(n)
 
 function badge(job) {
   if (job.attention && !job.ended) return ['wait', 'منتظر انتخاب تونل']
@@ -27,8 +26,6 @@ function badge(job) {
   return ['ok', 'انجام شد']
 }
 
-const startTime = new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' })
-
 function Summary({ job, detail }) {
   const [tone, label] = badge(job)
   const done = job.total - job.counts.run - job.counts.wait
@@ -39,10 +36,10 @@ function Summary({ job, detail }) {
     <div className="op-heading">
       {!detail && <span className={'op-icon ' + tone}><Icon name={icons[job.action] || 'queue'} /></span>}
       <div className="op-grow"><b>{detail ? 'پیشرفت عملیات' : operationTitle(job)}</b>
-        {!detail && <small>{job.target || (f(job.total) + ' ' + unit)} · شروع {startTime.format(job.created * 1000)}</small>}</div>
+        {!detail && <small>{job.target || (formatNumber(job.total) + ' ' + unit)} · شروع {fmtClock(job.created * 1000)}</small>}</div>
       <span className={'op-pill ' + tone}>{label}</span>
     </div>
-    <div className="op-stat"><span><strong>{f(done)}</strong> از {f(job.total)} {unit} تکمیل شده</span><b>{f(pct)}٪</b></div>
+    <div className="op-stat"><span><strong>{formatNumber(done)}</strong> از {formatNumber(job.total)} {unit} تکمیل شده</span><b>{formatNumber(pct)}٪</b></div>
     <progress className={'op-progress ' + tone} max="100" value={pct} aria-label="پیشرفت عملیات" />
   </>
 }
@@ -73,7 +70,7 @@ function TaskDetails({ job, onBack, onNavigate }) {
     <h1><Icon name={icons[job.action] || 'queue'} />{operationTitle(job)}</h1>
     <div className="card op-card"><Summary job={job} detail />
       <div className="op-counts">{['ok', 'run', 'wait', 'fail', 'skip', 'unknown'].filter(key => job.counts[key] || key === 'ok').map(key =>
-        <span key={key} className={'op-state ' + key}>{f(job.counts[key])} {statuses[key]}</span>)}</div>
+        <span key={key} className={'op-state ' + key}>{formatNumber(job.counts[key])} {statuses[key]}</span>)}</div>
       {!job.ended && <div className="op-controls">
         {job.attention && <button className="primary" disabled={busy} onClick={() => command('select')}>انتخاب تونل‌ها</button>}
         {job.controls.map(k => <button key={k} className={'ghost ' + (k === 'stop' ? 'op-stop' : '')} disabled={busy} onClick={() => command(k)}>
@@ -89,7 +86,7 @@ function TaskDetails({ job, onBack, onNavigate }) {
         onChange={e => { setQuery(e.target.value); setLimit(50) }} />
       <ul className="op-rows">{rows.slice(0, limit).map(r => <li key={r.id}>
         <div className="op-grow"><bdi>{r.name}</bdi>{r.detail && <small>{r.detail}</small>}</div>
-        <span className={'op-state ' + r.state}>{statuses[r.state]}{r.state === 'run' && r.pct > 0 ? ' · ' + f(r.pct) + '٪' : ''}</span>
+        <span className={'op-state ' + r.state}>{statuses[r.state]}{r.state === 'run' && r.pct > 0 ? ' · ' + formatNumber(r.pct) + '٪' : ''}</span>
       </li>)}</ul>
       {!rows.length && <p className="muted">موردی پیدا نشد.</p>}
       {rows.length > limit && <button className="ghost" onClick={() => setLimit(limit + 50)}>نمایش بیشتر</button>}
@@ -135,12 +132,12 @@ export default function OperationsPage({ onNavigate }) {
   return <section className="op-page op-focus" ref={heading} tabIndex={-1}>
     <button className="op-back" onClick={() => onNavigate(getLS('tnl_operations_from') || 'overview')}><Icon name="back" />بازگشت به پنل</button>
     <h1><Icon name="queue" />عملیات</h1>
-    <div className="op-tabs" role="group" aria-label="وضعیت عملیات">{Object.entries(tabs).map(([v, t]) =>
-      <button key={v} aria-pressed={tab === v} onClick={() => { setTab(v); setLimit(50) }}>{t} <b>{f(jobs.filter(j => j.state === v).length)}</b></button>)}</div>
+    <div className="lseg op-tabs" role="group" aria-label="وضعیت عملیات">{Object.entries(tabs).map(([v, t]) =>
+      <button key={v} className={tab === v ? 'on' : ''} aria-pressed={tab === v} onClick={() => { setTab(v); setLimit(50) }}>{t}<i>{formatNumber(jobs.filter(j => j.state === v).length)}</i></button>)}</div>
     {error && <p className="flderr" role="alert">{error} <button onClick={refresh}>تلاش دوباره</button></p>}
     {list.slice(0, limit).map(job => <button key={job.id} className="card op-card op-link" onClick={() => open(job.id)}>
-      <Summary job={job} /><span className="op-foot"><span>{job.current ? <>در حال اجرا روی <bdi>{job.current}</bdi>{job.counts.run > 1 && <> و {f(job.counts.run - 1)} مورد دیگر</>}</> :
-        new Date(job.created * 1000).toLocaleString('fa-IR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span><b>جزئیات <Icon name="back" /></b></span>
+      <Summary job={job} /><span className="op-foot"><span>{job.current ? <>در حال اجرا روی <bdi>{job.current}</bdi>{job.counts.run > 1 && <> و {formatNumber(job.counts.run - 1)} مورد دیگر</>}</> :
+        fmtDay(job.created * 1000) + '، ' + fmtClock(job.created * 1000)}</span><b>جزئیات <Icon name="back" /></b></span>
     </button>)}
     {!error && !list.length && <p className="card empty muted">{version ? 'عملیاتی در این بخش نیست.' : 'در حال دریافت عملیات…'}</p>}
     {list.length > limit && <button className="ghost" onClick={() => setLimit(limit + 50)}>نمایش بیشتر</button>}
