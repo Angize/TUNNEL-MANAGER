@@ -13846,7 +13846,7 @@ class Operations:
         with self.cv:
             for key in _redis().scan_iter(match=OPERATION_KEY + "*"):
                 raw = _redis().hgetall(key)
-                if not raw:
+                if not raw or "cleared" in raw:
                     continue
                 job = json.loads(raw.pop("meta"))
                 values = {k[2:]: json.loads(v) for k, v in raw.items()}
@@ -13885,6 +13885,8 @@ class Operations:
                 if (existing["scope"], existing["action"], existing["order"], existing.get("revision")) != (scope, action, ids, revision):
                     raise Bad("task_conflict", "این شناسه برای عملیات دیگری ثبت شده است.")
                 return self.view(existing)
+            if _redis().hexists(OPERATION_KEY + jid, "cleared"):
+                raise Bad("operation_cleared", "تاریخچهٔ این عملیات پاک شده است.")
             rows = []
             for rid in ids:
                 rec, keys = _operation_target(scope, rid)
@@ -14031,6 +14033,23 @@ class Operations:
                         group[rid].update(job=job["id"], action=job["action"], time=row.get("finished", job["created"]))
             self.catalog = {"ok": True, "jobs": jobs, "latest": latest, "tuning": tuning, "version": version}
             return self.catalog
+
+    def clear_history(self, d):
+        with self.cv:
+            finished = [j for j in self.jobs.values() if j["ended"]]
+            if finished:
+                pipe = _redis().pipeline(transaction=True)
+                pipe.delete(*(OPERATION_KEY + j["id"] for j in finished))
+                for job in finished:
+                    if not job.get("observed"):
+                        key = OPERATION_KEY + job["id"]
+                        pipe.hset(key, mapping={"cleared": "1"})
+                        pipe.expireat(key, int(job["ended"]) + OPERATION_HISTORY)
+                pipe.execute()
+                for job in finished:
+                    del self.jobs[job["id"]], self.summaries[job["id"]]
+                self.generation += 1
+            return {"ok": True, "cleared": len(finished)}
 
     def control(self, d):
         with self.cv:
@@ -14302,6 +14321,7 @@ API = {
     "link-view": api_link_view, "traffic-reset": api_traffic_reset,
     "events": api_events, "events-clear": api_events_clear,
     "operations": _operations.read, "operation-start": api_operation_start, "operation-control": _operations.control,
+    "operations-clear": _operations.clear_history,
     "acts": api_acts, "act-cancel": api_act_cancel,
     "portfw": api_portfw, "portfw-list": api_portfw_list, "portfw-edit": api_portfw_edit,
     "portfw-next": api_portfw_next, "portfw-del": api_portfw_del, "portfw-toggle": api_portfw_toggle,
@@ -14317,7 +14337,7 @@ API = {
     "cdn-check": api_cdn_check, "cdn-notes": api_cdn_notes, "cdn-ports": api_cdn_ports, "cdn-make": api_cdn_make, "cdn-drop": api_cdn_drop, "cdn-sync": api_cdn_sync,
     "cdn-edge": api_cdn_edge,
 }
-MUTATIONS = {"operation-start", "operation-control", "directional-action", "directional-speed", "directional-check", "directional-set", "transfer-prepare", "transfer-run", "proxy-add", "proxy-edit", "proxy-del", "proxy-test", "push-cancel", "push-pause", "node-add", "node-install", "node-install-batch", "install-batch-stop", "install-batch-retry", "install-forget-key", "node-edit", "node-del", "node-toggle", "node-kernel-tune", "node-adopt-ip", "create-tunnel", "edit-link", "rebuild-link", "restart-link",
+MUTATIONS = {"operation-start", "operation-control", "operations-clear", "directional-action", "directional-speed", "directional-check", "directional-set", "transfer-prepare", "transfer-run", "proxy-add", "proxy-edit", "proxy-del", "proxy-test", "push-cancel", "push-pause", "node-add", "node-install", "node-install-batch", "install-batch-stop", "install-batch-retry", "install-forget-key", "node-edit", "node-del", "node-toggle", "node-kernel-tune", "node-adopt-ip", "create-tunnel", "edit-link", "rebuild-link", "restart-link",
              "link-speed", "check-link", "node-test", "node-ips", "link-rebuild-info",
              "delete-link", "link-toggle", "stray-del", "edge-status", "pool-retest-now", "pool-select",
              "peer-status", "peer-retest-now", "peer-select",
@@ -14328,7 +14348,7 @@ MUTATIONS = {"operation-start", "operation-control", "directional-action", "dire
              "reorder", "link-tag",
              "act-cancel", "api-token-new", "backup", "backup-restore", "sign-key-rotate",
              "cdn-key", "cdn-set", "cdn-test", "cdn-check", "cdn-notes", "cdn-ports", "cdn-make", "cdn-drop", "cdn-sync", "cdn-edge"}
-TOKEN_DENY = {"operations", "operation-start", "operation-control", "transfer-prepare", "transfer-run", "settings-set", "api-token-new", "backup", "backup-restore", "sign-key-rotate",
+TOKEN_DENY = {"operations", "operation-start", "operation-control", "operations-clear", "transfer-prepare", "transfer-run", "settings-set", "api-token-new", "backup", "backup-restore", "sign-key-rotate",
               "cdn", "cdn-key", "cdn-set", "cdn-test", "cdn-zones", "cdn-check", "cdn-notes", "cdn-ports", "cdn-make", "cdn-drop", "cdn-sync", "cdn-edge"}
 API_MSG = {
     "unauthorized": ("وارد نشده‌اید", 401, "unauthorized"),

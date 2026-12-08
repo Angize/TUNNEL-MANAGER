@@ -112,7 +112,8 @@ class ResponsivePanel(unittest.TestCase):
             path = urlsplit(req.request.url)
             args = req.request.post_data_json if req.request.method == "POST" else {k: v[0] for k, v in parse_qs(path.query).items()}
             try:
-                fn = {"operations": h.ops.read, "operation-start": p.api_operation_start, "operation-control": h.ops.control}[path.path.split("/")[-1]]
+                fn = {"operations": h.ops.read, "operation-start": p.api_operation_start,
+                      "operation-control": h.ops.control, "operations-clear": h.ops.clear_history}[path.path.split("/")[-1]]
                 result = fn(args)
                 if lost_reply is not None and path.path.endswith("/operation-start"):
                     lost_reply.append(args["id"])
@@ -884,6 +885,36 @@ class ResponsivePanel(unittest.TestCase):
         if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
             route.evaluate("e => window.scrollBy(0, e.getBoundingClientRect().top + (e.offsetHeight - innerHeight) / 2)")
             route.screenshot(path=str(Path(folder) / "parity-route-dark.png"))
+
+    def test_clear_finished_history_includes_all_pages_and_stays_empty_after_reload(self):
+        self.resize(390, 844)
+        page = self.page
+        h = self.task_engine()
+        for n in range(55):
+            h.ops.observe(f"install-{n}", "nodes", "install", [p._operation_row("node", "test", "ok")], True)
+        page.reload()
+        page.locator(".op-shortcut:visible").click()
+        clear = page.get_by_role("button", name="پاک‌کردن تاریخچه", exact=True)
+        expect(clear).to_have_count(0)
+        done = page.get_by_role("button", name="پایان‌یافته")
+        done.click()
+        expect(done).to_contain_text("55")
+        expect(page.locator(".op-link")).to_have_count(50)
+        clear.click()
+        confirm = page.get_by_role("alertdialog")
+        confirm.get_by_role("button", name="انصراف").click()
+        expect(done).to_contain_text("55")
+        if folder := os.environ.get("TNL_FIX_SHOTS"):
+            page.screenshot(path=str(Path(folder) / "clear-finished-history.png"), animations="disabled")
+        clear.click()
+        confirm.get_by_role("button", name="پاک‌کردن تاریخچه").click()
+        expect(page.locator(".op-page .empty")).to_be_visible()
+        expect(done).to_contain_text("0")
+        expect(clear).to_be_disabled()
+        page.reload()
+        done.click()
+        expect(page.locator(".op-page .empty")).to_have_text("عملیاتی در این بخش نیست.")
+        expect(page.locator(".op-link")).to_have_count(0)
 
     def test_each_known_operation_renders_an_action_icon_in_the_history(self):
         h = self.task_engine()

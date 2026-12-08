@@ -10,6 +10,7 @@ import { getLS } from '../../lib/storage.js'
 import { useOperations, operationInfo } from '../../state/Operations.jsx'
 import { useOpenTransfer } from '../../state/NodeJobs.jsx'
 import { toast } from '../../lib/toast.js'
+import { confirmBox } from '../../lib/dialog.js'
 import './operations.css'
 
 const tabs = { run: 'در حال اجرا', wait: 'در صف', done: 'پایان‌یافته' }
@@ -104,13 +105,14 @@ function detailId() {
 }
 
 export default function OperationsPage({ onNavigate }) {
-  const { jobs, version, open, error, refresh } = useOperations()
+  const { jobs, version, open, error, refresh, clearHistory } = useOperations()
   const [tab, setTab] = useState('run')
   const [id, setId] = useState(detailId)
   const [detail, setDetail] = useState(null)
   const [failure, setFailure] = useState('')
   const [retry, setRetry] = useState(0)
   const [limit, setLimit] = useState(50)
+  const [clearing, setClearing] = useState(false)
   const heading = useRef(null)
   useEffect(() => {
     const changed = () => setId(detailId())
@@ -122,11 +124,21 @@ export default function OperationsPage({ onNavigate }) {
     let alive = true
     apiGet('operations?id=' + encodeURIComponent(id)).then(d => {
       if (alive) { setDetail(d.job); setFailure('') }
-    }).catch(e => { if (alive) setFailure(readError(e)) })
+    }).catch(e => { if (alive) { setDetail(null); setFailure(readError(e)) } })
     return () => { alive = false }
   }, [id, version, retry])
   useEffect(() => { heading.current?.focus(); window.scrollTo(0, 0) }, [id])
   const list = jobs.filter(j => j.state === tab)
+  async function clearFinished() {
+    if (!await confirmBox('تاریخچه و جزئیات همهٔ عملیات پایان‌یافته پاک شود؟', 'پاک‌کردن تاریخچه')) return
+    setClearing(true)
+    try {
+      await clearHistory()
+      setLimit(50)
+      toast('تاریخچهٔ عملیات پایان‌یافته پاک شد.', 'ok')
+    } catch (e) { toast(e.message, 'err') }
+    finally { setClearing(false) }
+  }
   const back = () => { setTab(jobs.find(j => j.id === id)?.state || 'run'); setFailure(''); open() }
   if (id) return <div ref={heading} className="op-focus" tabIndex={-1}>
     {(failure || error) && <p className="flderr" role="alert">{failure || error} <button onClick={() => setRetry(n => n + 1)}>تلاش دوباره</button></p>}
@@ -139,6 +151,11 @@ export default function OperationsPage({ onNavigate }) {
     <div className="lseg op-tabs" role="group" aria-label="وضعیت عملیات">{Object.entries(tabs).map(([v, t]) =>
       <button key={v} className={tab === v ? 'on' : ''} aria-pressed={tab === v} onClick={() => { setTab(v); setLimit(50) }}>{t}<i>{formatNumber(jobs.filter(j => j.state === v).length)}</i></button>)}</div>
     {error && <p className="flderr" role="alert">{error} <button onClick={refresh}>تلاش دوباره</button></p>}
+    {tab === 'done' && <div className="tbtnrow">
+      <button type="button" className="ghost tone tone-del" disabled={clearing || !list.length} onClick={clearFinished}>
+        {clearing ? <span className="bspin ink sm" /> : <Icon name="trash" />}پاک‌کردن تاریخچه
+      </button>
+    </div>}
     {list.slice(0, limit).map(job => <button key={job.id} className="card op-card op-link" onClick={() => open(job.id)}>
       <Summary job={job} /><span className="op-foot"><span>{job.current ? <>در حال اجرا روی <bdi>{job.current}</bdi>{job.counts.run > 1 && <> و {formatNumber(job.counts.run - 1)} مورد دیگر</>}</> :
         fmtDay(job.created * 1000) + '، ' + fmtClock(job.created * 1000)}</span><b>جزئیات <Icon name="back" /></b></span>
