@@ -17,7 +17,6 @@ import { apiGet, apiPost } from '../../lib/api.js'
 import { postError, readError } from '../../lib/errors.js'
 import { confirmBox } from '../../lib/dialog.js'
 import { toast } from '../../lib/toast.js'
-import { LOGS_SEEN_KEY, setLS } from '../../lib/storage.js'
 import { setPageRefresh } from '../../lib/poll.js'
 import { reducedMotion } from '../../lib/motion.js'
 import { num } from '../../lib/num.js'
@@ -51,7 +50,7 @@ function newestId(events, start) {
 
 export default function LogsPage() {
   const { ev_types: evTypes, ev_groups: evGroups } = useUiConfig()
-  const { evSeq, counts: summaryCounts, loaded } = useSummary()
+  const { evSeq, counts: summaryCounts, markLogsRead } = useSummary()
   const logCount = num(summaryCounts.log_count)
 
   const [events, setEvents] = useState(null)
@@ -109,12 +108,13 @@ export default function LogsPage() {
         const fresh = r.events.filter((e) => idAfter(idKey(e.id), before))
         if (fresh.length) setBorn(new Set(fresh))
       }
+      markLogsRead(newest.current.join('-'))
       setEvents(r.events)
       setHiddenOut(r.hidden_out)
       adoptFromServer(r.hidden)
     })()
     return mine.run
-  }, [evSeq, logCount, adoptFromServer])
+  }, [evSeq, logCount, adoptFromServer, markLogsRead])
 
   loadRef.current = load
 
@@ -124,9 +124,7 @@ export default function LogsPage() {
 
   useEffect(() => setPageRefresh(() => loadRef.current()), [])
 
-  useEffect(() => {
-    if (loaded) setLS(LOGS_SEEN_KEY, String(evSeq))
-  }, [evSeq, loaded])
+  useEffect(() => () => { flight.current = null }, [])
 
   useEffect(() => {
     setShow(PAGE_SIZE)
