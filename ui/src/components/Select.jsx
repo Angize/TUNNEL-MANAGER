@@ -112,6 +112,7 @@ export default function Select({ items, value, placeholder, onChange, id, textDi
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const buttonRef = useRef(null)
+  const [focused, setFocused] = useState(null)
 
   const list = items || []
   const cur = list.find((x) => String(x.v) === String(value))
@@ -122,7 +123,10 @@ export default function Select({ items, value, placeholder, onChange, id, textDi
       )
     : list
 
+  const selectable = shown.filter(it => !it.disabled)
+  const tabStop = selectable.find(it => it.v === focused) || selectable.find(it => String(it.v) === String(value)) || selectable[0]
   const close = () => {
+    setFocused(null)
     setOpen(false)
     setQ('')
     if (buttonRef.current) buttonRef.current.focus()
@@ -152,7 +156,16 @@ export default function Select({ items, value, placeholder, onChange, id, textDi
       </button>
       {open ? (
         <SelectPop anchor={buttonRef} label={placeholder || T('select')} onClose={close}>
-          <div className="sspop">
+          <div className="sspop" onKeyDown={e => {
+            if (!selectable.length || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+            if (e.target.tagName === 'INPUT' && ['Home', 'End'].includes(e.key)) return
+            e.preventDefault()
+            const rows = [...e.currentTarget.querySelectorAll('[role=radio]:not([aria-disabled=true])')]
+            const at = rows.indexOf(document.activeElement)
+            const next = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1
+              : e.key === 'ArrowDown' ? (at + 1) % rows.length : (Math.max(0, at) + rows.length - 1) % rows.length
+            rows[next]?.focus()
+          }}>
             {list.length > SEARCH_FROM ? (
               <SearchField
                 placeholder={T('search')}
@@ -167,6 +180,7 @@ export default function Select({ items, value, placeholder, onChange, id, textDi
                   key={String(it.v)}
                   className={'msrow' + (String(it.v) === String(value) ? ' sel' : '')}
                   {...checkable('radio', String(it.v) === String(value), () => pick(it.v), it.disabled)}
+                  tabIndex={it === tabStop ? 0 : -1} onFocus={() => setFocused(it.v)}
                 >
                   <span className="mscheck" />
                   <span className="mstx">
