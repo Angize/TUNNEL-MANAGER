@@ -106,7 +106,16 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
     const el = pager.current
     if (!el) return undefined
     const passive = { passive: true }
+    let gesture = false
+    let origin = null
     const commit = () => {
+      if (touching.current) return
+      if (!gesture) {
+        const goal = target(indexRef.current)
+        if (Math.abs(el.scrollLeft - goal) >= 2) slide(el, goal, false)
+        return
+      }
+      gesture = false
       const near = Math.round(position())
       if (near !== indexRef.current && kinds[near]) onKind(kinds[near].id)
       else if (Math.abs(el.scrollLeft - target(near)) >= 2) slide(el, target(near), true)
@@ -127,27 +136,41 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
       }
       if (!HAS_SCROLLEND) later()
     }
-    const down = () => {
+    const down = e => {
+      if (e.target.closest('.lpager') !== el) return
       touching.current = true
+      origin = e.touches[0]
+      gesture = false
+    }
+    const move = e => {
+      if (!origin || e.touches.length !== 1) return
+      const dx = Math.abs(e.touches[0].clientX - origin.clientX)
+      const dy = Math.abs(e.touches[0].clientY - origin.clientY)
+      if (dx > 8 && dx > dy) gesture = true
+    }
+    const wheel = e => {
+      if (e.target.closest('.lpager') === el && (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey)) gesture = true
     }
     const up = (e) => {
       if (e.touches.length) return
       touching.current = false
+      origin = null
       later()
     }
     el.addEventListener('scroll', scroll, passive)
-    if (HAS_SCROLLEND) {
-      el.addEventListener('scrollend', commit, passive)
-    } else {
-      el.addEventListener('touchstart', down, passive)
-      el.addEventListener('touchend', up, passive)
-      el.addEventListener('touchcancel', up, passive)
-    }
+    if (HAS_SCROLLEND) el.addEventListener('scrollend', commit, passive)
+    el.addEventListener('touchstart', down, passive)
+    el.addEventListener('touchmove', move, passive)
+    el.addEventListener('wheel', wheel, passive)
+    el.addEventListener('touchend', up, passive)
+    el.addEventListener('touchcancel', up, passive)
     return () => {
       clearTimeout(settle.current)
       cancelAnimationFrame(frame)
       el.removeEventListener('scroll', scroll, passive)
       el.removeEventListener('scrollend', commit, passive)
+      el.removeEventListener('touchmove', move, passive)
+      el.removeEventListener('wheel', wheel, passive)
       el.removeEventListener('touchstart', down, passive)
       el.removeEventListener('touchend', up, passive)
       el.removeEventListener('touchcancel', up, passive)

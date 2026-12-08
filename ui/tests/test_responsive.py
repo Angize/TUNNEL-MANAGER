@@ -2170,6 +2170,21 @@ class ResponsivePanel(unittest.TestCase):
         expect(page.locator(".op-rows")).to_contain_text("target-11")
         self.assertTrue(details)
 
+    def test_history_returns_to_the_previous_tunnel_tab_and_forward_restores_it(self):
+        page = self.page
+        self.resize(390, 844)
+        page.locator(".tabbar button").nth(1).click()
+        page.locator(".tabbar button").nth(2).click()
+        tabs = page.locator(".lseg:not(.nested) button")
+        tabs.nth(1).click()
+        tabs.nth(2).click()
+        destination = page.url
+        page.go_back()
+        expect(tabs.nth(1)).to_have_attribute("aria-pressed", "true")
+        page.go_forward()
+        expect(tabs.nth(2)).to_have_attribute("aria-pressed", "true")
+        self.assertEqual(page.url, destination)
+
     def test_save_is_reachable_on_long_api_page_after_resizing(self):
         self.page.locator(".nav .navi").nth(4).click()
         self.page.locator(".lseg:not(.nested) button").first.click()
