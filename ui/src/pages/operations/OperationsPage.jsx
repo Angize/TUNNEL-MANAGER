@@ -19,6 +19,18 @@ import './operations.css'
 const tabs = { run: 'در حال اجرا', wait: 'در صف', done: 'پایان‌یافته' }
 const statuses = { run: 'در حال اجرا', wait: 'در صف', ok: 'موفق', fail: 'ناموفق', skip: 'اجرا نشد', unknown: 'نیاز به بررسی' }
 const units = { nodes: 'نود', core: 'تونل', tunnels: 'تونل', proxies: 'پروکسی', directional: 'مسیر' }
+const sections = { nodes: 'نودها', links: 'تونل‌ها', core: 'تونل‌های هسته', tunnels: 'تونل‌های سیستمی', directional: 'مسیرهای جهت‌دار', proxies: 'پروکسی‌ها', 'set-upkeep': 'نگهداری پنل' }
+
+function DestinationLink({ destination, onNavigate }) {
+  const { page, id, name } = destination
+  const label = id ? units[page] + ' ' + name : sections[page]
+  return <button type="button" className="op-row-link" aria-label={'مشاهدهٔ ' + label}
+    onClick={() => onNavigate(page, () => {
+      if (page === 'set-upkeep') return
+      setPageQuery(page, id ? '"' + name + '"' : '')
+      if (id) openCard(page === 'directional' ? 'dir-' + id : id)
+    })}><Icon name="back" /></button>
+}
 
 function badge(job) {
   if (job.attention && !job.ended) return ['wait', 'منتظر انتخاب تونل']
@@ -97,11 +109,7 @@ function TaskDetails({ job, onBack, onNavigate }) {
           ? <div className="op-result"><ResultBody message={diagnosticResult(job.scope, r, job.action)} /></div>
           : r.detail && <small>{r.detail}</small>}</div>
         <span className={'op-state ' + r.state}>{statuses[r.state]}{r.state === 'run' && r.pct > 0 ? ' · ' + formatNumber(r.pct) + '٪' : ''}</span>
-        {r.tunnel && <button type="button" className="op-row-link" aria-label={'مشاهدهٔ تونل ' + r.tunnel.name}
-          onClick={() => onNavigate(r.tunnel.page, () => {
-            setPageQuery(r.tunnel.page, '"' + r.tunnel.name + '"')
-            openCard(r.tunnel.id)
-          })}><Icon name="back" /></button>}
+        <DestinationLink destination={r.destination} onNavigate={onNavigate} />
       </li>)}</ul>
       {!rows.length && <p className="muted">موردی پیدا نشد.</p>}
       {rows.length > limit && <button className="ghost" onClick={() => setLimit(limit + 50)}>نمایش بیشتر</button>}

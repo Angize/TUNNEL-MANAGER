@@ -3,6 +3,12 @@ import { useEffect, useState } from 'react'
 const state = {}
 const listeners = new Set()
 
+export function matchesPageQuery(term, values) {
+  const exact = term.length > 1 && term.startsWith('"') && term.endsWith('"')
+  const text = exact ? term.slice(1, -1) : term
+  return values.some(value => value != null && (exact ? value.toLowerCase() === text : value.toLowerCase().includes(text)))
+}
+
 function getPageQuery(page) {
   return state[page] || ''
 }

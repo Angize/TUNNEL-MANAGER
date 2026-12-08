@@ -4070,6 +4070,8 @@ def _transfer_ready(jid, node, source, agent_state):
             with store_tx() as t:
                 t.put(_NODES, updated)
             _addr_bump(node["id"])
+    with _install_lock:
+        _install_jobs[jid]["node_id"] = node["id"]
     _install_step(jid, "register", "ok")
     _install_step(jid, "inventory", "run")
     listing = node_call(node, "list", "GET", timeout=30)
@@ -4245,6 +4247,8 @@ def _install_worker_inner(jid, cfg, name, agent_port, pon, pid, source=None):
                                            "a node with IP '{0}' was added meanwhile", cfg["host"]))
             with store_tx() as t:
                 t.put(_NODES, node)
+        with _install_lock:
+            _install_jobs[jid]["node_id"] = node["id"]
         _refresh_cache([node["id"]])
         online = False
         for _ in range(6):
@@ -4252,8 +4256,6 @@ def _install_worker_inner(jid, cfg, name, agent_port, pon, pid, source=None):
                 online = True
                 break
             time.sleep(2)
-        with _install_lock:
-            _install_jobs[jid]["node_id"] = node["id"]
         N = get_node(node["id"])
         if online and N:
             _push_staged_on_add(N)
@@ -4370,16 +4372,17 @@ def _batch_done(b):
 
 def _job_row(j):
     steps = j["steps"]
+    node = {"node_id": j["node_id"]} if j.get("node_id") else {}
     if not j["done"]:
         i = next((i for i, s in enumerate(steps) if s["state"] == "run"), 0)
-        return {"state": "run", "at": i + 1, "step": steps[i]["label"]}
+        return {**node, "state": "run", "at": i + 1, "step": steps[i]["label"]}
     if j["ok"]:
         s = steps[-1]
-        return {"state": "warn" if s["state"] == "warn" else "ok", "at": len(steps), "step": s["label"],
+        return {**node, "state": "warn" if s["state"] == "warn" else "ok", "at": len(steps), "step": s["label"],
                 "detail": s["detail"]}
     i = next((i for i, s in enumerate(steps) if s["state"] == "err"), 0)
     s = steps[i]
-    return {"state": "err", "at": i + 1, "step": s["label"], "detail": s["detail"], "log": s["log"],
+    return {**node, "state": "err", "at": i + 1, "step": s["label"], "detail": s["detail"], "log": s["log"],
             "hostkey": bool(j.get("hostkey"))}
 
 
@@ -13771,6 +13774,30 @@ def _operation_execute(job, row):
     return ("ok" if result.get("ok") else "fail", result.get("error") or result.get("msg") or "", {})
 
 
+def _operation_destination(job, row):
+    page, action, rid = job["scope"], job["action"], row["id"]
+    if action == "stage":
+        return {"page": "set-upkeep"}
+    if page in ("core", "tunnels") or job.get("transferStarted"):
+        rec = get_link(row.get("link_id", rid))
+        if rec:
+            page = "core" if rec["type"] == "core" else "tunnels"
+        elif job.get("transferStarted"):
+            page = row.get("link_page", "links")
+    elif page == "directional" and (action in ("ping", "speed") or rid == job.get("handle")):
+        rec = _M.directional.get(rid)
+    elif page == "proxies":
+        rec = get_proxy(rid)
+    else:
+        page = "nodes"
+        if action in ("install", "transfer"):
+            rid = job.get("node_id")
+        elif action == "installBatch":
+            rid = row.get("node_id")
+        rec = get_node(rid)
+    return {"page": page, "id": rec["id"], "name": rec["name"]} if rec else {"page": page}
+
+
 class Operations:
     def __init__(self):
         self.cv = threading.Condition()
@@ -13997,12 +14024,8 @@ class Operations:
             out["controls"] = []
         if details:
             out["rows"] = [{k: v for k, v in r.items() if k not in ("resources",)} for r in job["rows"].values()]
-            if job["scope"] in ("core", "tunnels") or job.get("transferStarted"):
-                for row in out["rows"]:
-                    link = get_link(row.get("link_id", row["id"]))
-                    if link:
-                        row["tunnel"] = {"id": link["id"], "name": link["name"],
-                                         "page": "core" if link["type"] == "core" else "tunnels"}
+            for row in out["rows"]:
+                row["destination"] = _operation_destination(job, row)
         return out
 
     def read(self, d):
@@ -14113,14 +14136,16 @@ def _install_operation(jid, name, source):
             submitted = j.get("submission")
             if submitted:
                 events = dict(j["events"])
-                names = {r["id"]: r["name"] for r in j["transfer"]["sourceTunnels"]}
+                tunnels = {r["id"]: r for r in j["transfer"]["sourceTunnels"]}
                 rows = []
                 for rid in submitted[0]:
                     item = events.get(rid, {})
                     state = {"done": "ok", "fail": "fail", "unknown": "unknown", "run": "run"}.get(item.get("state"), "wait")
                     note = {"done": "نسخهٔ مبدأ پاک شد.", "kept": "نسخهٔ مبدأ حفظ شد.",
                             "changed": "نسخهٔ مبدأ تغییر کرده و حفظ شد.", "lost": "پاک‌سازی مبدأ را بررسی کنید."}.get(item.get("detail"), item.get("detail", ""))
-                    rows.append(_operation_row(rid, names[rid], state, note))
+                    tunnel = tunnels[rid]
+                    rows.append(dict(_operation_row(rid, tunnel["name"], state, note),
+                                     link_page="core" if tunnel["kind"] == "core" else "tunnels"))
                 return rows, j["transfer_done"], (), {"transferStarted": True, "attention": False, "source": source, "target": name}
             cancelled = j.get("selection_cancelled")
             awaiting = bool(source and j["done"] and j["ok"] and not cancelled and
@@ -14131,7 +14156,8 @@ def _install_operation(jid, name, source):
                 rows = [dict(r, state="skip") if r["state"] == "wait" else r for r in rows]
             if cancelled:
                 rows.append(_operation_row("selection", "انتخاب تونل‌ها", "skip", "انتقال پیش از انتخاب تونل‌ها متوقف شد."))
-            return rows, j["done"] and not awaiting, ("stop",) if awaiting else (), dict(attention=awaiting, source=source, target=name)
+            return rows, j["done"] and not awaiting, ("stop",) if awaiting else (), dict(
+                attention=awaiting, source=source, target=name, node_id=j.get("node_id"))
     return read
 
 
@@ -14142,7 +14168,10 @@ def _batch_operation(b):
             for i, r in enumerate(b["rows"]):
                 v = _batch_row(r)
                 state = {"stop": "skip", "err": "fail", "warn": "ok"}.get(v["state"], v["state"])
-                rows.append(_operation_row(i, r["name"], state, v["detail"] or v["step"], int(100 * v["at"] / v["of"])))
+                row = _operation_row(i, r["name"], state, v["detail"] or v["step"], int(100 * v["at"] / v["of"]))
+                if v.get("node_id"):
+                    row["node_id"] = v["node_id"]
+                rows.append(row)
             return rows, _batch_done(b), () if b["stopped"] else ("stop",), {}
     return read
 
