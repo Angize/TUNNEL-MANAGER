@@ -355,7 +355,7 @@ export default function CoreFormModal({ link, initialEnds, onClose, onDone }) {
   )
 
   return (
-    <Modal
+    <Modal protectDraft
       icon={link ? 'pen' : 'addCore'}
       title={T(link ? 'core_edit_t' : 'core_tun_t')}
       subtitle={link ? link.name : T('core_tun_sub')}

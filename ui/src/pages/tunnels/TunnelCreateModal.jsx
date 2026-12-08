@@ -183,7 +183,7 @@ export default function TunnelCreateModal({ initialEnds, onClose, onCreated }) {
   )
 
   return (
-    <Modal
+    <Modal protectDraft
       icon="addTunnel"
       title={T('add_tunnel_t')}
       subtitle={T('create_sub')}

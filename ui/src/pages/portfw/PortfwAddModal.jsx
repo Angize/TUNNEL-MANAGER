@@ -33,6 +33,8 @@ export default function PortfwAddModal({ nodes, onClose, onCreated }) {
   const [rotateMinutes, setRotateMinutes] = useState(String(DEFAULT_ROTATE_MINUTES))
   const [message, setMessage] = useState('')
 
+  const [submitted, setSubmitted] = useState(false)
+  const required = (value) => submitted && !value.trim() ? 'این فیلد را تکمیل کنید.' : ''
   const ips = nodeIps(nodes, nodeId)
   const hasIpChoice = ips.length > 1
   const effectiveListenIp = hasIpChoice ? listenIp : ''
@@ -45,7 +47,8 @@ export default function PortfwAddModal({ nodes, onClose, onCreated }) {
   const create = async () => {
     if (!nodeId || !listenPort.trim() || !dstPort.trim() || !dstIps.trim()) {
       setMessage('')
-      alertBox(T('pf_need_all'))
+      setSubmitted(true)
+      requestAnimationFrame(() => document.querySelector('.modal [aria-invalid="true"]')?.focus())
       return
     }
     setMessage(T('creating_dots'))
@@ -82,8 +85,8 @@ export default function PortfwAddModal({ nodes, onClose, onCreated }) {
   )
 
   return (
-    <Modal icon="addForward" title={T('pf_add_t')} footer={footer} onClose={onClose}>
-      <Field label={T('pf_node')} first>
+    <Modal protectDraft icon="addForward" title={T('pf_add_t')} footer={footer} onClose={onClose}>
+      <Field label={T('pf_node')} error={required(nodeId)} first>
         <Select
           items={nodeItems}
           value={nodeId}
@@ -97,15 +100,15 @@ export default function PortfwAddModal({ nodes, onClose, onCreated }) {
       </Reveal>
 
       <div className="grid2">
-        <Field label={rangeLabel(T('pf_listen_port'), ...limits.port)}>
+        <Field label={rangeLabel(T('pf_listen_port'), ...limits.port)} error={required(listenPort)}>
           <NumberInput placeholder="8080" value={listenPort} onChange={setListenPort} />
         </Field>
-        <Field label={rangeLabel(T('pf_dst_port'), ...limits.port)}>
+        <Field label={rangeLabel(T('pf_dst_port'), ...limits.port)} error={required(dstPort)}>
           <NumberInput placeholder="443" value={dstPort} onChange={setDstPort} />
         </Field>
       </div>
 
-      <Field label={T('pf_dst_ips')}>
+      <Field label={T('pf_dst_ips')} error={required(dstIps)}>
         <input
           {...LTR_TEXT}
           placeholder="10.0.0.1, 10.0.0.2"

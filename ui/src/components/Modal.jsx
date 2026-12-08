@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import Icon from './Icon.jsx'
 import { T } from '../i18n/fa.js'
 import { coarsePointer, restoreFocus, trapTab } from '../lib/focusTrap.js'
+import { confirmBox } from '../lib/dialog.js'
 import { leaveGhost } from '../lib/leaveGhost.js'
 import { EASE_OUT, reducedMotion } from '../lib/motion.js'
 import { formRows } from '../lib/formRows.js'
@@ -45,7 +46,7 @@ function growFrom(el, was) {
   cascadeIn(el, true)
 }
 
-export default function Modal({ icon, title, subtitle, footer, onClose, cls, bare, label, loading, closeLabel, children }) {
+export default function Modal({ icon, title, subtitle, footer, onClose, cls, bare, label, loading, closeLabel, protectDraft, children }) {
   const id = useId()
   const titleId = id + 't'
   const box = useRef(null)
@@ -54,7 +55,19 @@ export default function Modal({ icon, title, subtitle, footer, onClose, cls, bar
   const loadedFrom = useRef(0)
   const cascadeOnOpen = useRef(!bare && !loading)
   const closeRef = useRef(onClose)
-  closeRef.current = onClose
+  const edited = useRef(false)
+  const confirming = useRef(false)
+  const dismiss = async () => {
+    if (confirming.current) return
+    if (protectDraft && edited.current) {
+      confirming.current = true
+      const discard = await confirmBox('تغییرهای این فرم ذخیره نشده‌اند. فرم بسته شود؟', 'بستن بدون ذخیره')
+      confirming.current = false
+      if (!discard) return
+    }
+    onClose()
+  }
+  closeRef.current = dismiss
 
   useEffect(() => {
     const opener = document.activeElement
@@ -117,7 +130,7 @@ export default function Modal({ icon, title, subtitle, footer, onClose, cls, bar
       ref={veil}
       className="modalov"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose()
+        if (e.target === e.currentTarget) dismiss()
       }}
     >
       <div
@@ -143,14 +156,22 @@ export default function Modal({ icon, title, subtitle, footer, onClose, cls, bar
                 <h3 id={titleId}>{title}</h3>
                 {subtitle ? <div className="sb">{subtitle}</div> : null}
               </div>
-              <button type="button" className="mx" title={closeLabel} aria-label={closeLabel || T('close')} onClick={onClose}>
+              <button type="button" className="mx" title={closeLabel} aria-label={closeLabel || T('close')} onClick={dismiss}>
                 <Icon name="x" />
               </button>
             </div>
-            <div className="mbody" ref={body}>
+            <div className="mbody" ref={body}
+              onChangeCapture={e => { if (!e.target.closest('.search-field')) edited.current = true }}
+              onClickCapture={e => { if (e.target.closest('[role=radio],[role=switch],[role=checkbox],.stepper button')) edited.current = true }}>
               <SwapRoot value={body}>{children}</SwapRoot>
             </div>
-            {footer ? <div className="mfoot">{footer}</div> : null}
+            {footer ? <div className="mfoot" onClickCapture={e => {
+              const button = e.target.closest('button.ghost')
+              if (protectDraft && edited.current && button?.textContent.trim() === T('cancel')) {
+                e.stopPropagation()
+                dismiss()
+              }
+            }}>{footer}</div> : null}
           </>
         )}
       </div>
