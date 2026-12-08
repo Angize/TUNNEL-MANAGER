@@ -3,6 +3,7 @@ import Icon from '../../components/Icon.jsx'
 import Field from '../../components/Field.jsx'
 import { ActionButton } from '../core/form/HealthRow.jsx'
 import useFlipList from '../../lib/useFlipList.js'
+import { confirmBox } from '../../lib/dialog.js'
 import { apiPost } from '../../lib/api.js'
 import { postError } from '../../lib/errors.js'
 import { toast } from '../../lib/toast.js'
@@ -85,7 +86,9 @@ export default function CdnEdges({ edges, onStatus }) {
                 title={TF('edges_del', { ip: e })}
                 spinning={busy === e}
                 disabled={!!busy}
-                onClick={() => save(rows.filter((x) => x !== e), e)}
+                onClick={async () => {
+                  if (await confirmBox('لبهٔ «' + e + '» از فهرست پنل حذف شود؟', 'حذف لبه')) await save(rows.filter(x => x !== e), e)
+                }}
               />
             </span>
           </div>
