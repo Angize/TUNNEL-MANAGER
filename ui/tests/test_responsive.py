@@ -2125,6 +2125,30 @@ class ResponsivePanel(unittest.TestCase):
         self.assertEqual(len(posted), 2)
         self.assertNotIn("api_external", posted[1])
 
+    def test_logs_advance_the_cursor_only_after_success_and_never_rewind_it(self):
+        page = self.page
+        failed = True
+        events = [{"id": "4-0", "cat": "node", "level": "warn", "text": "نمونه", "detail": "", "ts": 2}]
+        def read(route):
+            if failed:
+                route.fulfill(status=503, json={"error": "temporary_failure"})
+            else:
+                route.fulfill(json={"events": events, "hidden": [], "hidden_out": 0})
+        page.route("**/api/events", read)
+        page.evaluate("localStorage.setItem('tnl_logs_seen','1-0')")
+        page.locator(".nav .navi").nth(3).click()
+        retry = page.get_by_role("alert").get_by_role("button")
+        expect(retry).to_be_visible()
+        self.assertEqual(page.evaluate("localStorage.getItem('tnl_logs_seen')"), "1-0")
+        failed = False
+        retry.click()
+        page.wait_for_function("localStorage.getItem('tnl_logs_seen') === '4-0'")
+        events.clear()
+        page.reload()
+        expect(page.locator(".loadfail")).to_have_count(0)
+        expect(page.locator("#view .empty")).to_be_visible()
+        self.assertEqual(page.evaluate("localStorage.getItem('tnl_logs_seen')"), "4-0")
+
     def test_save_is_reachable_on_long_api_page_after_resizing(self):
         self.page.locator(".nav .navi").nth(4).click()
         self.page.locator(".lseg:not(.nested) button").first.click()

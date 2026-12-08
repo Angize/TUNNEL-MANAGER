@@ -73,6 +73,13 @@ function Shell() {
   const [configErr, setConfigErr] = useState('')
   const configRetry = useRef(() => {})
   const { refresh: actsRefresh } = useActs()
+  const markLogsRead = useCallback(seq => {
+    const [stamp, count] = seq.split('-').map(Number)
+    const [oldStamp, oldCount] = (getLS(LOGS_SEEN_KEY) || '0-0').split('-').map(Number)
+    if (stamp < oldStamp || (stamp === oldStamp && count < oldCount)) return
+    setLS(LOGS_SEEN_KEY, seq)
+    setUnread(0)
+  }, [])
   const pageRef = useRef(page)
   const readinessRef = useRef(null)
   const readinessSeq = useRef(0)
@@ -159,7 +166,7 @@ function Shell() {
       const raw = getLS(LOGS_SEEN_KEY)
       let s
       try {
-        s = await apiGet('summary' + (raw === '' ? '' : '?seen=' + encodeURIComponent(raw)))
+        s = await apiGet('summary?seen=' + encodeURIComponent(raw || '0-0'))
       } catch {
         fails++
         if (alive && fails >= LOST_AFTER) setLost({ last: lastOk })
@@ -187,12 +194,7 @@ function Shell() {
       })
       setUiInterval(Math.round(num(s.ui_interval) * 1000))
 
-      if (raw === '' || pageRef.current === 'logs') {
-        setLS(LOGS_SEEN_KEY, String(seq))
-        setUnread(0)
-        return
-      }
-      setUnread(num(s.log_unread))
+      if (raw === getLS(LOGS_SEEN_KEY)) setUnread(num(s.log_unread))
     }
 
     const tick = async () => {
@@ -325,7 +327,7 @@ function Shell() {
           <div id="view" className="pg" key={page}>
             {uiConfig ? (
               <UiConfigProvider value={uiConfig}>
-                <SummaryProvider value={summary}>
+                <SummaryProvider value={{ ...summary, markLogsRead }}>
                   <ErrorBoundary>
                     <Page onNavigate={navigate} kind={kinds[page]} onKind={onKind} />
                   </ErrorBoundary>
