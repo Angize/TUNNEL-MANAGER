@@ -182,7 +182,7 @@ export default function ValuesTab({ active }) {
           {T('set_reset_all')}
         </button>
       </div>
-      <SaveDock show={active && !!f.dirty} count={f.dirty} busy={f.busy} onRevert={f.revert} onSave={f.save} />
+      <SaveDock show={active && !!f.valuesDirty} count={f.valuesDirty} busy={f.busy} onRevert={() => f.revert('values')} onSave={() => f.save('values')} />
 
       {picking ? (
         <ModePicker

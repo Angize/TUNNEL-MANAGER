@@ -40,7 +40,7 @@ export function SettingsFormProvider({ tabs, children }) {
   const [touched, setTouched] = useState({})
   const [tried, setTried] = useState(0)
 
-  const apply = useCallback((s) => {
+  const apply = useCallback((s, scope, submitted, submittedMode) => {
     const { tuning } = s
     const next = {
       apiOn: !!s.api_external,
@@ -56,8 +56,16 @@ export function SettingsFormProvider({ tabs, children }) {
       sockBuf: String(tuning.sock_buf_mb),
       tcpBuf: String(tuning.tcp_buf_mb),
     }
-    setMode(s.reconcile_mode)
-    setForm(next)
+    if (scope !== 'api') setMode(prev => !scope || prev === submittedMode ? s.reconcile_mode : prev)
+    setForm(prev => {
+      if (!scope) return next
+      const merged = { ...prev }
+      for (const key of Object.keys(next)) {
+        const owner = key === 'apiOn' ? 'api' : 'values'
+        if (scope === owner && prev[key] === submitted[key]) merged[key] = next[key]
+      }
+      return merged
+    })
     setSaved({ form: next, mode: s.reconcile_mode })
     setTouched({})
     setTried(0)
@@ -80,6 +88,8 @@ export function SettingsFormProvider({ tabs, children }) {
   }, [load])
 
   const dirty = changedCount(form, mode, saved)
+  const apiDirty = Number(!!saved && form.apiOn !== saved.form.apiOn)
+  const valuesDirty = dirty - apiDirty
   const allErrors = useMemo(() => (form ? formErrors(form, config) : {}), [form, config])
   const errors = tried
     ? allErrors
@@ -99,29 +109,27 @@ export function SettingsFormProvider({ tabs, children }) {
 
   const touch = (key) => setTouched((prev) => (prev[key] ? prev : { ...prev, [key]: true }))
 
-  const save = async () => {
-    const bad = Object.entries(allErrors)
+  const save = async (scope) => {
+    const bad = scope === 'api' ? [] : Object.entries(allErrors)
     if (bad.length) {
       const [key, msg] = bad[0]
       setTried((n) => n + 1)
       toast(TF('set_field_bad', { f: T(FIELDS[key].labelKey), m: msg }), 'err')
       return
     }
-    const tuning = collectTuning(form)
     setBusy(true)
-    const r = await apiPost('settings-set', {
-      api_external: form.apiOn,
+    const r = await apiPost('settings-set', scope === 'api' ? { api_external: form.apiOn } : {
       reconcile_mode: mode,
       reconcile_interval: form.reconcile,
       poll_interval: form.poll,
       ui_interval: form.ui,
       ech_refresh_mins: form.ech,
       uptime_window: form.window,
-      tuning,
+      tuning: collectTuning(form),
     })
     if (r.ok && r.d.ok) {
       toast(T('set_saved'), 'ok')
-      apply(r.d.settings)
+      apply(r.d.settings, scope, form, mode)
       setBusy(false)
       return
     }
@@ -129,8 +137,12 @@ export function SettingsFormProvider({ tabs, children }) {
     alertBox(postError(r))
   }
 
-  const revert = () => {
-    setForm(saved.form)
+  const revert = scope => {
+    if (scope === 'api') {
+      setForm(prev => ({ ...prev, apiOn: saved.form.apiOn }))
+      return
+    }
+    setForm(prev => ({ ...saved.form, apiOn: prev.apiOn }))
     setMode(saved.mode)
     setTouched({})
     setTried(0)
@@ -160,7 +172,7 @@ export function SettingsFormProvider({ tabs, children }) {
   }
 
   const value = {
-    form, mode, setMode, token, busy, loadError, dirty, agentGen, probeSamples, errors, tried,
+    form, mode, setMode, token, busy, loadError, apiDirty, valuesDirty, agentGen, probeSamples, errors, tried,
     load, set, touch, save, revert, newToken, reset,
   }
 

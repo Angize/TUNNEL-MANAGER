@@ -87,7 +87,7 @@ export default function ApiTab({ active }) {
         </Suspense>
       ) : null}
 
-      <SaveDock show={active && !!f.dirty} count={f.dirty} busy={f.busy} onRevert={f.revert} onSave={f.save} />
+      <SaveDock show={active && !!f.apiDirty} count={f.apiDirty} busy={f.busy} onRevert={() => f.revert('api')} onSave={() => f.save('api')} />
     </div>
   )
 }
