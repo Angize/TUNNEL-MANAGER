@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import Icon from '../../components/Icon.jsx'
+import LoadFail from '../../components/LoadFail.jsx'
 import { ResultBody } from '../../components/CardResult.jsx'
 import diagnosticResult from '../../lib/diagnosticResult.js'
 import Select from '../../components/Select.jsx'
@@ -128,8 +129,7 @@ export default function OperationsPage({ onNavigate }) {
   const { jobs, version, open, error, refresh, clearHistory } = useOperations()
   const [tab, setTab] = useState('run')
   const id = useSyncExternalStore(subscribeRoute, detailId)
-  const [detail, setDetail] = useState(null)
-  const [failure, setFailure] = useState('')
+  const [result, setResult] = useState(null)
   const [retry, setRetry] = useState(0)
   const [limit, setLimit] = useState(50)
   const [query, setQuery] = useState('')
@@ -139,8 +139,10 @@ export default function OperationsPage({ onNavigate }) {
     if (!id) return
     let alive = true
     apiGet('operations?id=' + encodeURIComponent(id)).then(d => {
-      if (alive) { setDetail(d.job); setFailure('') }
-    }).catch(e => { if (alive) { setDetail(null); setFailure(readError(e)) } })
+      if (alive) setResult({ id, job: d.job })
+    }).catch(e => {
+      if (alive) setResult({ id, missing: e.status === 404, error: readError(e) })
+    })
     return () => { alive = false }
   }, [id, version, retry])
   useEffect(() => { heading.current?.focus(); window.scrollTo(0, 0) }, [id])
@@ -153,11 +155,17 @@ export default function OperationsPage({ onNavigate }) {
     } catch (e) { toast(e.message, 'err') }
     finally { setClearing(false) }
   }
-  const back = () => { setTab(jobs.find(j => j.id === id)?.state || 'run'); setFailure(''); open() }
+  const back = () => { setTab(jobs.find(j => j.id === id)?.state || 'run'); setResult(null); open() }
+  const detail = result?.id === id ? result : null
   if (id) return <div ref={heading} className="op-focus" tabIndex={-1}>
-    {(failure || error) && <p className="flderr" role="alert">{failure || error} <button onClick={() => setRetry(n => n + 1)}>تلاش دوباره</button></p>}
-    {detail?.id === id ? <TaskDetails key={id} job={detail} onBack={back} onNavigate={onNavigate} />
-      : <section className="op-page"><button className="op-back" onClick={back}>بازگشت به عملیات</button>{!failure && <p>در حال دریافت جزئیات…</p>}</section>}
+    {detail?.job ? <TaskDetails key={id} job={detail.job} onBack={back} onNavigate={onNavigate} />
+      : <section className="op-page">
+        <button type="button" className="op-back" onClick={back}><Icon name="back" />همهٔ عملیات</button>
+        <h1><Icon name="queue" />جزئیات عملیات</h1>
+        {detail?.missing ? <p className="card empty muted" role="status">این عملیات در تاریخچه پیدا نشد.</p>
+          : detail?.error ? <LoadFail text={detail.error} onRetry={() => { setResult(null); setRetry(n => n + 1) }} />
+          : <p className="card empty muted" role="status">در حال دریافت جزئیات…</p>}
+      </section>}
   </div>
   const needle = query.trim().toLowerCase()
   const matching = jobs.filter(j => !needle || [operationInfo(j).title, j.target, j.current, ...(j.names || [])].some(s => s?.toLowerCase().includes(needle)))
@@ -175,7 +183,7 @@ export default function OperationsPage({ onNavigate }) {
     <div className="toolbar"><SearchField type="search" value={query} placeholder="جستجوی عملیات، نود یا تونل…" onValueChange={v => { setQuery(v); setLimit(50) }} /></div>
     <div className="lseg op-tabs" role="group" aria-label="وضعیت عملیات">{Object.entries(tabs).map(([v, t]) =>
       <button key={v} className={tab === v ? 'on' : ''} aria-pressed={tab === v} onClick={() => { setTab(v); setLimit(50) }}>{t}<i>{formatNumber(counts[v])}</i></button>)}</div>
-    {error && <p className="flderr" role="alert">{error} <button onClick={refresh}>تلاش دوباره</button></p>}
+    {error && <LoadFail text={error} onRetry={refresh} />}
     {list.slice(0, limit).map(job => <button key={job.id} className="card op-card op-link" onClick={() => open(job.id)}>
       <Summary job={job} /><span className="op-foot"><span>{job.current ? <>در حال اجرا روی <bdi>{job.current}</bdi>{job.counts.run > 1 && <> و {formatNumber(job.counts.run - 1)} مورد دیگر</>}</> :
         fmtDay(job.created * 1000) + '، ' + fmtClock(job.created * 1000)}</span><b>جزئیات <Icon name="back" /></b></span>

@@ -14039,7 +14039,7 @@ class Operations:
             if d.get("id"):
                 job = self.jobs.get(str(d["id"]))
                 if not job:
-                    raise _no_job()
+                    raise Bad("operation_not_found", "این عملیات در تاریخچه پیدا نشد.", "Operation not found in history.")
                 return {"ok": True, "job": self.view(job, True)}
             version = _BOOT_ID + ":" + str(self.generation)
             if d.get("since") == version:
@@ -14842,9 +14842,10 @@ class Handler(BaseHTTPRequestHandler):
             if status != 200:
                 self._api_failed(cmd, method, res["error"], status)
         except ValueError as e:
-            self._send(400, _err_en(e, 400) if via_token else {"error": str(e)})
+            status = 404 if _code(e) == "operation_not_found" else 400
+            self._send(status, _err_en(e, status) if via_token else {"error": str(e)})
             if via_token:
-                self._api_failed(cmd, method, _why(e), 400)
+                self._api_failed(cmd, method, _why(e), status)
         except RegistryError as e:
             log_warn("api %s" % cmd, str(e))
             self._send(500, _err_en(e, 500) if via_token else {"error": str(e)})
