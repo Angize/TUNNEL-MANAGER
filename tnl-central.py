@@ -13776,14 +13776,12 @@ def _operation_execute(job, row):
 
 def _operation_destination(job, row):
     page, action, rid = job["scope"], job["action"], row["id"]
-    if action == "stage":
-        return {"page": "set-upkeep"}
+    if action == "stage" or (action in ("deleteLink", "deleteNode") and row["state"] == "ok"):
+        return None
     if page in ("core", "tunnels") or job.get("transferStarted"):
         rec = get_link(row.get("link_id", rid))
         if rec:
             page = "core" if rec["type"] == "core" else "tunnels"
-        elif job.get("transferStarted"):
-            page = row.get("link_page", "links")
     elif page == "directional" and (action in ("ping", "speed") or rid == job.get("handle")):
         rec = _M.directional.get(rid)
     elif page == "proxies":
@@ -13795,7 +13793,7 @@ def _operation_destination(job, row):
         elif action == "installBatch":
             rid = row.get("node_id")
         rec = get_node(rid)
-    return {"page": page, "id": rec["id"], "name": rec["name"]} if rec else {"page": page}
+    return {"page": page, "id": rec["id"], "name": rec["name"]} if rec else None
 
 
 class Operations:
@@ -14136,16 +14134,14 @@ def _install_operation(jid, name, source):
             submitted = j.get("submission")
             if submitted:
                 events = dict(j["events"])
-                tunnels = {r["id"]: r for r in j["transfer"]["sourceTunnels"]}
+                names = {r["id"]: r["name"] for r in j["transfer"]["sourceTunnels"]}
                 rows = []
                 for rid in submitted[0]:
                     item = events.get(rid, {})
                     state = {"done": "ok", "fail": "fail", "unknown": "unknown", "run": "run"}.get(item.get("state"), "wait")
                     note = {"done": "نسخهٔ مبدأ پاک شد.", "kept": "نسخهٔ مبدأ حفظ شد.",
                             "changed": "نسخهٔ مبدأ تغییر کرده و حفظ شد.", "lost": "پاک‌سازی مبدأ را بررسی کنید."}.get(item.get("detail"), item.get("detail", ""))
-                    tunnel = tunnels[rid]
-                    rows.append(dict(_operation_row(rid, tunnel["name"], state, note),
-                                     link_page="core" if tunnel["kind"] == "core" else "tunnels"))
+                    rows.append(_operation_row(rid, names[rid], state, note))
                 return rows, j["transfer_done"], (), {"transferStarted": True, "attention": False, "source": source, "target": name}
             cancelled = j.get("selection_cancelled")
             awaiting = bool(source and j["done"] and j["ok"] and not cancelled and
