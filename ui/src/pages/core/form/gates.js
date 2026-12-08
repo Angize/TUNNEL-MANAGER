@@ -76,17 +76,8 @@ export function sharedCdnOrigin(form) {
   return directReturnAvailable(form) && (form.UpPath !== 'stream' || form.DownPath !== 'stream')
 }
 
-export function cdnShapeOn(form) {
-  if (directReturnAvailable(form) && form.UpPath === 'direct' && form.DownPath === 'chunked') return false
-  return form.Tr === 'ws' && (form.Cdn === 'http' || form.Cdn === 'grpc')
-}
-
 export function directReturnAvailable(form) {
   return form.Tr === 'ws' && !form.EdgeOn && !form.SelfEch
-}
-
-export function cdnShapeApplies(field, cdn, enums) {
-  return cdn === 'http' || enums.http_shape_grpc.includes(field.k)
 }
 
 export function coverOk(form) {

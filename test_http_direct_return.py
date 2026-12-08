@@ -6,6 +6,39 @@ from test_raw_addresses import CoreTunnelFixture
 
 
 class HttpDirectReturn(CoreTunnelFixture):
+    def test_only_applicable_flow_fields_reach_each_tunnel_lifecycle(self):
+        values = dict(http_up_workers=12, http_up_batch_kb=32, http_up_rate=80, http_streams=3)
+        req = dict(type="core", a_node="ir", b_node="de", a_ip=self.ips["ir"][0], b_ip=self.ips["de"][0],
+                   transport="ws", ws_tls=True, port=25303, id=1, server_side="b",
+                   ws_host="cdn.example.org", edge_ip="203.0.113.10")
+        ref = None
+        for carrier in ("http", "grpc", "ws"):
+            for up in ("direct", "stream", "chunked"):
+                for down in ("direct", "stream", "chunked"):
+                    with self.subTest(carrier=carrier, up=up, down=down):
+                        expected = values if carrier == "http" else {"http_streams": 3} if carrier == "grpc" else {}
+                        if up == "chunked":
+                            expected = {**expected, **{k: v for k, v in values.items() if k != "http_streams"}}
+                        if (up, down) == ("direct", "chunked"):
+                            expected = {}
+                        route = dict(cdn_carrier=carrier, cdn_uplink=up, cdn_downlink=down, **expected)
+                        if ref is None:
+                            self.assertTrue(p.API["create-tunnel"]({**req, **route})["ok"])
+                            ref = dict(type="core", id=p.load_links()[0]["id"])
+                        else:
+                            self.assertTrue(p.API["edit-link"]({**ref, **route})["ok"])
+                        for row in (p.get_link(ref["id"]), *self.sent.values()):
+                            self.assertEqual({k: row[k] for k in values if k in row}, expected)
+                        self.sent.clear()
+                        self.assertTrue(p.API["rebuild-link"](ref)["ok"])
+                        self.assertEqual(set(self.sent), {"ir", "de"})
+                        for row in self.sent.values():
+                            self.assertEqual({k: row[k] for k in values if k in row}, expected)
+                        for key in values.keys() - expected.keys():
+                            with self.assertRaises(p.Bad) as err:
+                                p.API["edit-link"]({**ref, key: values[key]})
+                            self.assertEqual(err.exception.code, "inactive_http_field")
+
     def test_upload_sender_survives_create_edit_rebuild_and_role_swap(self):
         for index, carrier in enumerate(("http", "ws", "grpc")):
             for pool in (False, True):

@@ -2,6 +2,7 @@
 
 import mimetypes
 import os
+import re
 import sys
 import threading
 from unittest.mock import patch
@@ -1574,6 +1575,39 @@ class ResponsivePanel(unittest.TestCase):
     def test_ws_direction_methods(self):
         self.check_direction_methods("ws", False)
 
+    def test_create_flow_fields_follow_the_selected_paths(self):
+        self.resize(360, 800)
+        nodes = [dict(id=str(i), name=name, host=ip, online=True, info={"ips": {"eth0": [ip]}})
+                 for i, name, ip in [(1, "DE01", "192.0.2.1"), (2, "SHATEL", "198.51.100.2")]]
+        self.page.route("**/api/node-names*", lambda r: r.fulfill(json={"nodes": nodes}))
+        self.page.locator(".tabbar button").nth(2).click()
+        self.page.locator(".lseg button").nth(1).click()
+        self.page.locator(".lpane:not([inert])").get_by_role("button", name="افزودن تونل").click()
+        editor = self.page.locator(".modal").last
+        editor.get_by_role("tab", name="اتصال").click()
+        editor.get_by_role("radiogroup", name="نوعِ اتصال", exact=True).get_by_role("radio", name=re.compile("CDN")).click()
+        editor.get_by_role("radiogroup", name="نوعِ اتصال روی CDN").get_by_role("radio", name=re.compile("http", re.I)).click()
+        cards = editor.locator(".cdn-path-choice")
+        for card in cards.all():
+            card.get_by_role("radio", name="تکه‌ای و موازی").click()
+        batch = editor.get_by_label(re.compile("مبنای بافر گیرنده"))
+        streams = editor.get_by_label(re.compile("تعداد جریان‌های پایه"))
+        expect(batch).to_have_accessible_description(re.compile("۸ کیلوبایت"))
+        expect(streams).to_have_accessible_description(re.compile("چهار جریان.*خودکار"))
+        batch.fill("32")
+        streams.fill("3")
+        self.assertTrue(editor.locator(".cdn-shape-fields").evaluate("e => e.scrollWidth <= e.clientWidth"))
+        cards.first.get_by_role("radio", name="مستقیم").click()
+        expect(editor.locator(".cdn-shape-fields")).to_have_count(0)
+        cards.last.get_by_role("radio", name="مستقیم").click()
+        expect(editor.get_by_label(re.compile("اندازهٔ آپلود"))).to_have_value("32")
+        expect(editor.get_by_label(re.compile("جریانِ حامل"))).to_have_value("3")
+        with self.page.expect_request("**/api/create-tunnel") as sent:
+            editor.locator(".mfoot .primary").click()
+        body = sent.value.post_data_json
+        self.assertEqual((body["cdn_uplink"], body["cdn_downlink"], body["http_up_batch_kb"], body["http_streams"]),
+                         ("direct", "direct", 32, 3))
+
     def check_direction_methods(self, carrier, ech):
         self.resize(390, 844)
         editor, posted = self.open_core_editor({"1": ["192.0.2.1"], "2": ["198.51.100.2"]},
@@ -1613,10 +1647,15 @@ class ResponsivePanel(unittest.TestCase):
         up.get_by_role("radio", name="CDN").click()
         up_method.get_by_role("radio", name="تکه‌ای و موازی").press("Space")
         expect(up_method.get_by_role("radio", name="تکه‌ای و موازی")).to_be_checked()
+        expect(editor.get_by_label(re.compile("مبنای بافر گیرنده"))).to_have_accessible_description(re.compile("۸ کیلوبایت"))
+        expect(editor.get_by_label(re.compile("کارگرِ آپلود"))).to_have_value("8" if carrier == "http" else "48")
+        if carrier != "ws":
+            expect(editor.get_by_label(re.compile("تعداد جریان‌های پایه"))).to_have_accessible_description(re.compile("چهار جریان.*خودکار"))
         down.get_by_role("radio", name="مستقیم").click()
         expect(down_method).to_have_count(0)
         down.get_by_role("radio", name="CDN").click()
         expect(down_method.get_by_role("radio", name="اتصال ماندگار")).to_be_checked()
+        expect(editor.get_by_label(re.compile("تعداد جریان‌های پایه"))).to_have_count(0)
         for box in (up, down, up_method, down_method):
             self.assertTrue(box.evaluate("(e) => e.scrollWidth <= e.clientWidth"))
         if os.environ.get("TNL_PATH_SHOT"):

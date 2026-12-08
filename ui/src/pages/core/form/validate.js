@@ -1,8 +1,8 @@
 import { T, TF } from '../../../i18n/fa.js'
 import { latinDigits } from '../../../lib/num.js'
 import { edgePort, isIpv4, providerName } from '../../../lib/cdn.js'
-import { POOL_MAX, SPROT_DEFAULT, cdnLabel, cdnShape } from './presets.js'
-import { sharedCdnOrigin, cdnShapeApplies, cdnShapeOn, dportsOn, sprotLive } from './gates.js'
+import { POOL_MAX, SPROT_DEFAULT } from './presets.js'
+import { sharedCdnOrigin, dportsOn, sprotLive } from './gates.js'
 
 function blank(text) {
   return latinDigits(text).trim() === ''
@@ -94,20 +94,16 @@ export function portTriesRangeErr(form, limits) {
     : ''
 }
 
-export function cdnShapeValue(form, name, enums) {
-  const raw = form.cdn[name]
-  return blank(raw) ? cdnShape(enums)[name].d : intOf(raw)
+export function cdnShapeValue(form, field) {
+  const raw = form.cdn[field.name] ?? ''
+  return blank(raw) ? field.d : intOf(raw)
 }
 
-export function cdnShapeErr(form, enums) {
-  if (!cdnShapeOn(form)) return ''
-  const shape = cdnShape(enums)
-  for (const name of Object.keys(shape)) {
-    const field = shape[name]
-    if (!cdnShapeApplies(field, form.Cdn, enums)) continue
-    const value = cdnShapeValue(form, name, enums)
+export function cdnShapeErr(form, fields) {
+  for (const field of fields) {
+    const value = cdnShapeValue(form, field)
     if (isNaN(value) || value < field.lo || value > field.hi) {
-      return TF('cf_range_bad', { f: cdnLabel(name), lo: field.lo, hi: field.hi })
+      return TF('cf_range_bad', { f: field.label, lo: field.lo, hi: field.hi })
     }
   }
   return ''

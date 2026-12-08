@@ -3,8 +3,6 @@ import { cdnSingle, labelOf } from '../../../lib/cdn.js'
 import {
   bandOn,
   sharedCdnOrigin,
-  cdnShapeApplies,
-  cdnShapeOn,
   desyncOk,
   directReturnAvailable,
   dportsOn,
@@ -17,7 +15,7 @@ import {
   sprotLive,
   wkCarrier,
 } from './gates.js'
-import { CDN_FIELD_NAMES, cdnShape } from './presets.js'
+import { cdnShapeFields } from './presets.js'
 import { ptypeErr, ptypeInt } from './ptype.js'
 import { RAW_PROTO_BARE } from '../carrier.js'
 import {
@@ -57,15 +55,11 @@ function shapeCollect(form, enums, body) {
   body.cdn_uplink = directReturnAvailable(form) ? form.UpPath : 'stream'
   body.cdn_downlink = directReturnAvailable(form) ? form.DownPath : 'stream'
   if (sharedCdnOrigin(form) && form.cipher === 'none') return 'برای این مسیر، رمزنگاری تونل را فعال کنید.'
-  if (!cdnShapeOn(form)) return ''
-  const shapeError = cdnShapeErr(form, enums)
+  const fields = cdnShapeFields(form, enums)
+  const shapeError = cdnShapeErr(form, fields)
   if (shapeError) return shapeError
-  const shape = cdnShape(enums)
-  for (const name of CDN_FIELD_NAMES) {
-    const field = shape[name]
-    if (cdnShapeApplies(field, form.Cdn, enums)) {
-      body[field.k] = cdnShapeValue(form, name, enums)
-    }
+  for (const field of fields) {
+    body[field.k] = cdnShapeValue(form, field)
   }
   return ''
 }

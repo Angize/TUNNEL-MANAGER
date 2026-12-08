@@ -3,9 +3,25 @@
   text-align: center;
 }
 
+.cdn-shape-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  gap: 8px;
+}
+
+.cdn-shape-fields > .cshape {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 2;
+  min-width: 0;
+}
+
+.cdn-shape-fields:has(.fldhint) > .cshape {
+  grid-row: span 3;
+}
+
 .cshape > label {
   margin-top: 0;
-  flex: 1;
 }
 
 .rpool {
