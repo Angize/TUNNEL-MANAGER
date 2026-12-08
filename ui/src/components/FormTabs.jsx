@@ -8,29 +8,36 @@ const TABS = [
   { v: 'set', icon: 'cog', label: 'form_tab_set' },
 ]
 
-export default function FormTabs({ tab, onTab, panes }) {
+const CORE_TABS = [
+  { v: 'ip', icon: 'route', text: 'نود و مسیر' },
+  { v: 'set', icon: 'link', text: 'اتصال' },
+  { v: 'perf', icon: 'gauge', text: 'کارایی' },
+]
+
+export default function FormTabs({ tab, onTab, panes, core }) {
+  const tabs = core ? CORE_TABS : TABS
   const base = useId()
   const [tap, setTap] = useState(false)
 
   const onKey = (e) => {
-    const at = TABS.findIndex((entry) => entry.v === tab)
+    const at = tabs.findIndex((entry) => entry.v === tab)
     const next = {
-      ArrowLeft: (at + 1) % TABS.length,
-      ArrowRight: (at + TABS.length - 1) % TABS.length,
+      ArrowLeft: (at + 1) % tabs.length,
+      ArrowRight: (at + tabs.length - 1) % tabs.length,
       Home: 0,
-      End: TABS.length - 1,
+      End: tabs.length - 1,
     }[e.key]
     if (next === undefined) return
     e.preventDefault()
     setTap(false)
-    onTab(TABS[next].v)
-    document.getElementById(base + 't' + TABS[next].v).focus()
+    onTab(tabs[next].v)
+    document.getElementById(base + 't' + tabs[next].v).focus()
   }
 
   return (
     <>
       <div className="ctabs" role="tablist" onKeyDown={onKey}>
-        {TABS.map((entry) => (
+        {tabs.map((entry) => (
           <button
             key={entry.v}
             id={base + 't' + entry.v}
@@ -46,12 +53,12 @@ export default function FormTabs({ tab, onTab, panes }) {
             }}
           >
             <Icon name={entry.icon} />
-            {T(entry.label)}
+            {entry.text || T(entry.label)}
           </button>
         ))}
       </div>
 
-      {TABS.map((entry) => (
+      {tabs.map((entry) => (
         <div
           key={entry.v}
           id={base + 'p' + entry.v}

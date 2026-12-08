@@ -3,7 +3,7 @@ import Modal from '../../../components/Modal.jsx'
 import modalLoading from '../../../components/ModalLoading.jsx'
 import FormTabs from '../../../components/FormTabs.jsx'
 import IpsTab from './IpsTab.jsx'
-import SettingsTab from './SettingsTab.jsx'
+import SettingsTab, { PerformanceTab } from './SettingsTab.jsx'
 import normalise from './normalise.js'
 import usePeerStatus from './usePeerStatus.js'
 import usePoolStatus from './usePoolStatus.js'
@@ -367,7 +367,9 @@ export default function CoreFormModal({ link, initialEnds, onClose, onDone }) {
       <FormTabs
         tab={tab}
         onTab={setTab}
+        core
         panes={{
+          perf: <PerformanceTab form={form} cfg={cfg} sides={sides} patch={patch} />,
           ip: (
             <IpsTab
               form={form}
