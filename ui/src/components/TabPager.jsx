@@ -48,6 +48,8 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
   const dots = useRef(null)
   const sub = useRef(null)
   const panes = useRef([])
+  const visited = useRef(new Set())
+  if (active) visited.current.add(kind)
   const placed = useRef(false)
   const sized = useRef(false)
   const settle = useRef(0)
@@ -277,7 +279,7 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
             }}
             inert={i !== index}
           >
-            <k.Page active={active && i === index} />
+            {visited.current.has(k.id) && <k.Page active={active && i === index} />}
           </section>
         ))}
       </div>

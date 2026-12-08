@@ -1876,13 +1876,14 @@ class ResponsivePanel(unittest.TestCase):
         self.resize(320, 568)
         gauges = self.page.locator(".gauge")
         expect(gauges).to_have_count(3)
-        card = self.page.locator(".ocentral").bounding_box()
-        for element in gauges.all():
-            gauge = element.bounding_box()
-            bounds = element.locator("svg").bounding_box()
-            self.assertGreaterEqual(bounds["x"], max(card["x"], gauge["x"]))
-            self.assertLessEqual(bounds["x"] + bounds["width"], gauge["x"] + gauge["width"] + 1)
-            self.assertLessEqual(gauge["x"] + gauge["width"], card["x"] + card["width"])
+        boxes = gauges.evaluate_all("""elements => elements.map(el => {
+            const rect = node => { const r = node.getBoundingClientRect(); return [r.left, r.right] }
+            return [rect(el.closest('.ocentral')), rect(el), rect(el.querySelector('svg'))]
+        })""")
+        for card, gauge, bounds in boxes:
+            self.assertGreaterEqual(bounds[0], max(card[0], gauge[0]))
+            self.assertLessEqual(bounds[1], gauge[1] + 1)
+            self.assertLessEqual(gauge[1], card[1])
 
     def test_touch_controls_and_autofilled_fields_in_node_form(self):
         with self.browser.new_context(viewport={"width": 393, "height": 851}, has_touch=True,
