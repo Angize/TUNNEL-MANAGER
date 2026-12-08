@@ -35,7 +35,6 @@
 .op-foot b .ic { width: 15px; }
 .op-back > .ic { transform: scaleX(-1); }
 .op-filters { margin: 16px 0 8px; }
-.op-search { width: 100%; }
 .op-rows { list-style: none; margin: 4px 0 0; padding: 0; }
 .op-rows li { min-height: 47px; border-bottom: 1px solid var(--edge); }
 .op-result { margin-block: 4px; font-size: 12px; color: var(--sub); }
