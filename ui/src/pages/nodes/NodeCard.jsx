@@ -8,6 +8,7 @@ import { useActionBusy } from '../../lib/useBusy.js'
 import UptimeBar from './UptimeBar.jsx'
 import { coreVersionName } from '../agent/versions.js'
 import { T, TF } from '../../i18n/fa.js'
+import diagnosticResult from '../../lib/diagnosticResult.js'
 import { useDiagnostic } from '../../state/Operations.jsx'
 import { postError, translateError } from '../../lib/errors.js'
 import { confirmBox } from '../../lib/dialog.js'
@@ -182,7 +183,7 @@ function NodeCard({
         <ActBtn cls="danger" icon="trash" title={T('tip_delete')} locked={!!busyAct} onClick={() => onDelete(node)} />
       </div>
 
-      <Msg text={message?.result?.hostname ? message.result.hostname + ' · ' + message.detail : translateError(message?.detail || '')}
+      <Msg text={diagnosticResult('nodes', message)?.text}
         cls={message?.state === 'fail' ? 'err' : 'ok'} check={message?.state === 'ok'} />
     </AccordionCard>
   )

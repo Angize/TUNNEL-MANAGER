@@ -3,9 +3,9 @@ import { apiPost } from './api.js'
 import { postError, translateError } from './errors.js'
 import { askBox } from './dialog.js'
 import { toast } from './toast.js'
-import speedResult from './speedResult.js'
+import diagnosticResult from './diagnosticResult.js'
 import { loadRebuild } from '../components/RebuildPicker.jsx'
-import { needsPick, sideText } from '../pages/tunnels/sideHealth.js'
+import { needsPick } from '../pages/tunnels/sideHealth.js'
 import { useDiagnostic } from '../state/Operations.jsx'
 import { T } from '../i18n/fa.js'
 
@@ -32,24 +32,14 @@ export default function useCardActions({ link, onReload, setMessage, withBusy, w
       return bad
     })
 
-  const diagnostic = useDiagnostic(link.type === 'core' ? 'core' : 'tunnels', link.id)
+  const scope = link.type === 'core' ? 'core' : 'tunnels'
+  const diagnostic = useDiagnostic(scope, link.id)
   const test = action => withBusy(action, () => {
     setMessage(null)
     return diagnostic.start(action)
   })
   const row = diagnostic.row
-  const d = row?.result
-  let diagnosticMessage = null
-  if (row && (row.state === 'wait' || row.state === 'run')) {
-    diagnosticMessage = { text: T(row.action === 'speed' ? 'speed_run' : 'checking_conn') }
-  } else if (row?.action === 'speed' && d?.secs) {
-    diagnosticMessage = speedResult(d)
-  } else if (d && 'a_online' in d) {
-    const ok = row.state === 'ok'
-    diagnosticMessage = { cls: ok ? 'ok' : 'err', lines: { ok, head: T(ok ? 'conn_ok' : 'conn_bad'),
-      a: link.a_name + ' · ' + sideText(d.a_online, d.a_health, translateError(d.a_error)),
-      b: link.b_name + ' · ' + sideText(d.b_online, d.b_health, translateError(d.b_error)) } }
-  } else if (row) diagnosticMessage = { cls: row.state === 'fail' ? 'err' : '', text: row.detail }
+  const diagnosticMessage = diagnosticResult(scope, row)
   const flip = async () => {
     const r = await withBusy('flip', () => apiPost('link-view', { id: link.id }))
     if (!r) return

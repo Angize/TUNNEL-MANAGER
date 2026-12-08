@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../../components/Icon.jsx'
+import { ResultBody } from '../../components/CardResult.jsx'
+import diagnosticResult from '../../lib/diagnosticResult.js'
 import Select from '../../components/Select.jsx'
 import { apiGet } from '../../lib/api.js'
 import { readError } from '../../lib/errors.js'
@@ -85,7 +87,9 @@ function TaskDetails({ job, onBack, onNavigate }) {
       <input type="search" className="op-search" value={query} placeholder="جستجوی نام…" aria-label="جستجوی نام"
         onChange={e => { setQuery(e.target.value); setLimit(50) }} />
       <ul className="op-rows">{rows.slice(0, limit).map(r => <li key={r.id}>
-        <div className="op-grow"><bdi>{r.name}</bdi>{r.detail && <small>{r.detail}</small>}</div>
+        <div className="op-grow"><bdi>{r.name}</bdi>{(job.action === 'ping' || job.action === 'speed') && !['run', 'wait'].includes(r.state)
+          ? <div className="op-result"><ResultBody message={diagnosticResult(job.scope, r, job.action)} /></div>
+          : r.detail && <small>{r.detail}</small>}</div>
         <span className={'op-state ' + r.state}>{statuses[r.state]}{r.state === 'run' && r.pct > 0 ? ' · ' + formatNumber(r.pct) + '٪' : ''}</span>
       </li>)}</ul>
       {!rows.length && <p className="muted">موردی پیدا نشد.</p>}

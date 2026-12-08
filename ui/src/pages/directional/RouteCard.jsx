@@ -9,8 +9,7 @@ import { apiPost } from '../../lib/api.js'
 import { confirmBox } from '../../lib/dialog.js'
 import { postError } from '../../lib/errors.js'
 import { openCard } from '../../lib/openCards.js'
-import { T } from '../../i18n/fa.js'
-import speedResult from '../../lib/speedResult.js'
+import diagnosticResult from '../../lib/diagnosticResult.js'
 import { hostAddress } from '../../lib/subnet.js'
 import { toast } from '../../lib/toast.js'
 import { useActionBusy } from '../../lib/useBusy.js'
@@ -72,30 +71,6 @@ function trafficViewedFromPeer(ingress) {
   }
 }
 
-function speedViewedFromPeer({ secs, up_mbit, down_mbit, up_streams, down_streams }) {
-  return speedResult({
-    secs,
-    down_mbit: up_mbit,
-    up_mbit: down_mbit,
-    down_streams: up_streams,
-    up_streams: down_streams,
-  }, 'سرعت مسیر', 'سرعت هر جهت بر اساس حجم دریافتی در مقصد همان جهت است.')
-}
-
-function pingResult({ received, sent, rtt_ms }) {
-  const ok = received > 0
-  const head = ok && received < sent ? 'اتصال برقرار با پاسخ ناقص' : T(ok ? 'conn_ok' : 'conn_bad')
-  const loss = 'بی‌پاسخ ' + Math.round(100 * (sent - received) / sent) + '٪'
-  return {
-    cls: ok ? 'ok' : 'err',
-    lines: {
-      ok, head,
-      a: received + ' پاسخ از ' + sent + ' تلاش',
-      b: ok && rtt_ms != null ? loss + ' · کمترین تأخیر ' + rtt_ms + ' میلی‌ثانیه' : loss,
-    },
-  }
-}
-
 const requestLabels = {
   enable: 'ارسال درخواست روشن کردن مسیر',
   disable: 'ارسال درخواست توقف مسیر',
@@ -124,13 +99,8 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
   const toggleLabel = row.paused ? 'روشن کردن مسیر' : 'توقف مسیر'
   const diagnostic = useDiagnostic('directional', row.id, row.revision)
   const last = diagnostic.row
-  let saved = null
-  if (last) {
-    if (last.state === 'wait' || last.state === 'run') saved = { text: last.action === 'speed' ? 'در حال اندازه‌گیری سرعت مسیر…' : 'در حال بررسی اتصال از نود ورودی…' }
-    else if (last.result && ('received' in last.result || 'secs' in last.result)) {
-      saved = { ...(last.action === 'speed' ? speedViewedFromPeer(last.result) : pingResult(last.result)), time: last.time * 1000 }
-    } else saved = { cls: 'err', text: last.detail }
-  }
+  const saved = diagnosticResult('directional', last)
+  if (saved?.lines || saved?.speed) saved.time = last.time * 1000
   const message = result?.revision === row.revision ? result.message : saved
   const ingressName = at(data, row.ingress)
   const lanes = [

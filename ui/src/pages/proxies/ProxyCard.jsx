@@ -9,7 +9,7 @@ import { useDiagnostic } from '../../state/Operations.jsx'
 import { postError, translateError } from '../../lib/errors.js'
 import { confirmBox } from '../../lib/dialog.js'
 import { toast } from '../../lib/toast.js'
-import { num } from '../../lib/num.js'
+import diagnosticResult from '../../lib/diagnosticResult.js'
 import Msg from '../../components/Msg.jsx'
 import { providerName } from '../../lib/cdn.js'
 
@@ -83,8 +83,7 @@ function UsedBy({ nodes, tunnels, panel, cdn }) {
 function ProxyCard({ proxy, onEdit, onChanged }) {
   const diagnostic = useDiagnostic('proxies', proxy.id)
   const row = diagnostic.row
-  const msg = row?.state === 'ok' ? T('px_up') + ' · ' + num(row.result?.ms) + 'ms · ' + T('px_google') + ' ' + num(row.result?.reach) + 'ms'
-    : row?.state === 'run' || row?.state === 'wait' ? T('px_testing') : row?.detail
+  const msg = diagnosticResult('proxies', row)?.text
 
   const status = proxy.status
   const dot = proxy.online ? 'on' : proxy.pending ? '' : 'off'

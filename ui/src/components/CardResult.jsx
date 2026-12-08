@@ -7,7 +7,7 @@ import { T } from '../i18n/fa.js'
 import { fmtClock } from '../lib/num.js'
 import useHeightTween from '../lib/useHeightTween.js'
 
-function Body({ message }) {
+export function ResultBody({ message }) {
   if (message.lines) {
     return (
       <>
@@ -54,7 +54,7 @@ export default function CardResult({ message }) {
       <div ref={box} role={message?.cls === 'err' ? 'alert' : 'status'} className={'msg' + (message && message.cls ? ' ' + message.cls : '')}>
         {message ? (
           <div className="mres" key={JSON.stringify(message)}>
-            <Body message={message} />
+            <ResultBody message={message} />
             {message.time && <small className="muted">زمان تست <bdi>{fmtClock(message.time, true)}</bdi></small>}
           </div>
         ) : null}

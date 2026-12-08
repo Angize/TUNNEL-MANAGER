@@ -7,7 +7,21 @@ import { TF, T } from '../i18n/fa.js'
 import { runPageRefresh } from '../lib/poll.js'
 
 const Context = createContext(null)
-const empty = { jobs: [], latest: {}, version: '' }
+const PREVIEW_MS = 4000
+const running = state => state === 'run' || state === 'wait'
+const empty = { jobs: [], latest: {}, tuning: {}, version: '' }
+
+function collectPreviews(rows, prior, watched, completed) {
+  for (const [id, row] of Object.entries(rows)) {
+    if (running(row.state) || !watched.has(row.job)) continue
+    const before = prior?.[id]
+    if (before?.job !== row.job || before.state !== row.state) completed.push(row.job + '/' + id)
+  }
+}
+
+export function previewRow(row, id, previews) {
+  return row && (running(row.state) || previews.has(row.job + '/' + id)) ? row : null
+}
 
 export function useOperations() {
   return useContext(Context)
@@ -15,6 +29,8 @@ export function useOperations() {
 
 export function OperationsProvider({ children, navigate }) {
   const [data, setData] = useState(empty)
+  const [previews, setPreviews] = useState(() => new Set())
+  const previewTimers = useRef(new Set())
   const [error, setError] = useState('')
   const snapshot = useRef(empty)
   const pending = useRef(null)
@@ -32,6 +48,26 @@ export function OperationsProvider({ children, navigate }) {
           snapshot.current = response
           setData(response)
           const active = new Set(previous.jobs.filter(j => !j.ended).map(j => j.id))
+          const completed = []
+          const watched = new Set([...active, ...submitted.current])
+          if (watched.size) {
+            for (const [scope, rows] of Object.entries(response.latest)) {
+              collectPreviews(rows, previous.latest[scope], watched, completed)
+            }
+            collectPreviews(response.tuning, previous.tuning, watched, completed)
+          }
+          if (completed.length) {
+            setPreviews(keys => new Set([...keys, ...completed]))
+            const timer = setTimeout(() => {
+              previewTimers.current.delete(timer)
+              setPreviews(keys => {
+                const remaining = new Set(keys)
+                for (const key of completed) remaining.delete(key)
+                return remaining
+              })
+            }, PREVIEW_MS)
+            previewTimers.current.add(timer)
+          }
           const finished = response.jobs.filter(j => j.ended && (active.has(j.id) || submitted.current.has(j.id)))
           if (finished.length) runPageRefresh()
           for (const j of finished) {
@@ -54,6 +90,7 @@ export function OperationsProvider({ children, navigate }) {
   }, [])
 
   useEffect(() => {
+    const timers = previewTimers.current
     alive.current = true
     let timer
     let generation = 0
@@ -71,6 +108,8 @@ export function OperationsProvider({ children, navigate }) {
     document.addEventListener('visibilitychange', visible)
     return () => {
       alive.current = false
+      for (const id of timers) clearTimeout(id)
+      timers.clear()
       generation++
       wake.current = () => {}
       clearTimeout(timer)
@@ -115,7 +154,7 @@ export function OperationsProvider({ children, navigate }) {
     }
   }), [navigate])
 
-  return <Context.Provider value={{ ...data, error, refresh, start, control, open }}>{children}</Context.Provider>
+  return <Context.Provider value={{ ...data, previews, error, refresh, start, control, open }}>{children}</Context.Provider>
 }
 
 const titles = {
@@ -132,7 +171,7 @@ export function operationTitle(job) {
 
 export function useDiagnostic(scope, id, revision) {
   const operations = useOperations()
-  const row = operations.latest[scope]?.[id]
+  const row = previewRow(operations.latest[scope]?.[id], id, operations.previews)
   return {
     row: row && (!revision || revision === row.revision) ? row : null,
     start: action => operations.start(scope, action, [id], revision ? { revision } : {}),
