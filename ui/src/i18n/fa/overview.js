@@ -15,6 +15,8 @@ export default {
   ov_ping: 'پینگ',
   ov_rxtot: 'ورودیِ کل',
   ov_traffic: 'ترافیکِ فلیت',
+  ov_reset_traffic: 'صفر کردن ترافیک کل',
+  ov_reset_traffic_confirm: 'مجموع ورودی و خروجی نمای کلی از این لحظه شمرده شود؟ شمارندهٔ هر نود و تونل حفظ می‌شود.',
   ov_tunbreak: 'وضعیتِ تفکیکیِ تونل‌ها',
   ov_txtot: 'خروجیِ کل',
   ov_uptime: 'آپ‌تایم',
