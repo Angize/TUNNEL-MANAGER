@@ -202,6 +202,7 @@ export default function TrafficChart({ nodeId, live, now, initial = 'live' }) {
   return (
     <div className="tf-chart">
       <div className="tf-top">
+        <small className="muted">نرخ لحظه‌ای</small>
         <span className="din iso">
           <Icon name="rx" label="دریافت" /> <b>{show(now && now.rx)}</b>
         </span>
