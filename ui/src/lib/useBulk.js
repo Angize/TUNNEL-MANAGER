@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { askBox, confirmBox } from './dialog.js'
 import { toast } from './toast.js'
+import { stopReorder } from './reorder.js'
 import { closeAllCards } from './openCards.js'
 import { registerCommand } from './pageCommand.js'
 import { useActs } from '../state/ActsContext.jsx'
@@ -8,16 +9,16 @@ import { T, TF } from '../i18n/fa.js'
 
 const NAMES_SHOWN = 3
 
+export const BULK_PING = { key: 'ping', icon: 'probe', tone: 'ok' }
+
 export const BULK_ACTIONS = [
-  { key: 'ping', icon: 'probe', tone: 'ok' },
+  BULK_PING,
   { key: 'restart', icon: 'restart', tone: 'acc', coreOnly: true },
   { key: 'rebuild', icon: 'rebuild', tone: 'tx' },
   { key: 'reset', icon: 'reset', tone: 'gold' },
   { key: 'off', icon: 'plugoff', tone: 'bad', enabled: false },
   { key: 'on', icon: 'bolt', tone: 'ok', enabled: true },
 ]
-
-const PING = BULK_ACTIONS.find((a) => a.key === 'ping')
 
 export function bulkNames(links) {
   const shown = links.slice(0, NAMES_SHOWN).map((l) => '\u2068' + l.name + '\u2069').join('، ')
@@ -53,6 +54,7 @@ export default function useBulk({ list, command, onDone }) {
 
   const start = useCallback(() => {
     if (runRef.current) return
+    stopReorder()
     closeAllCards()
     setPicked(new Set())
     setSelecting(true)
@@ -75,6 +77,7 @@ export default function useBulk({ list, command, onDone }) {
 
   const register = useCallback((id, fn) => {
     actRefs.current[id] = fn
+    return () => { delete actRefs.current[id] }
   }, [])
 
   const allPicked = ids.length > 0 && ids.every((id) => picked.has(id))
@@ -111,7 +114,7 @@ export default function useBulk({ list, command, onDone }) {
 
     try {
       if (action.key === 'ping') {
-        setRun({ key: action.key, i: 0, k })
+        setRun({ key: action.key, icon: action.icon, i: 0, k })
         await Promise.all(
           links.map(async (link) => {
             const res = await cardAction(link, 'ping')
@@ -126,7 +129,7 @@ export default function useBulk({ list, command, onDone }) {
             skipped = k - i
             break
           }
-          setRun({ key: action.key, i: i + 1, k })
+          setRun({ key: action.key, icon: action.icon, i: i + 1, k })
           const err = await runOne(action, links[i])
           if (!err) ok++
           else {
@@ -172,15 +175,14 @@ export default function useBulk({ list, command, onDone }) {
       toast(T('no_tunnel_check'), 'err')
       return
     }
-    if (!runRef.current) execute(PING, links)
+    if (!runRef.current) execute(BULK_PING, links)
   }
 
   useEffect(
-    () =>
-      registerCommand(command, () => {
-        if (listRef.current === null) wanted.current = true
-        else pingAll.current()
-      }),
+    () => command ? registerCommand(command, () => {
+      if (listRef.current === null) wanted.current = true
+      else pingAll.current()
+    }) : undefined,
     [command]
   )
 

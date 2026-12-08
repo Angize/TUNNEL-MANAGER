@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Modal from '../../components/Modal.jsx'
 import { T, TF } from '../../i18n/fa.js'
-import { apiPost } from '../../lib/api.js'
+import { deleteNode } from './nodeActions.js'
 import { postError, translateError } from '../../lib/errors.js'
 import { alertBox, confirmBox } from '../../lib/dialog.js'
 import { toast } from '../../lib/toast.js'
@@ -19,8 +19,7 @@ export default function DeleteNodeModal({ node, onClose, onDeleted }) {
   const send = async (force, skip) => {
     setBusy(true)
     setMessage(force ? T('del_force_wiping') : T('del_wiping'))
-    const body = { id: node.id, force: !!force, ...(skip ? { cdn_skip: true } : {}) }
-    const r = await apiPost('node-del', body)
+    const r = await deleteNode(node.id, force, skip)
     const shown = (r.ok && r.d && r.d.cdn) || []
     setSteps(shown.length ? shown : null)
     if (r.ok && r.d.ok) {

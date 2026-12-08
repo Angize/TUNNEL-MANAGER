@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../../components/Icon.jsx'
+import { BulkBar, BulkButton, BulkSheet } from '../../components/Bulk.jsx'
+import useBulkActions, { BULK_PING } from '../../lib/useBulk.js'
 import Toolbar from '../../components/Toolbar.jsx'
 import Reveal from '../../components/Reveal.jsx'
 import LoadBar from '../../components/LoadBar.jsx'
@@ -26,6 +28,16 @@ import useCardReorder from '../../lib/useCardReorder.js'
 import { listBusy, reorderMode } from '../../lib/reorder.js'
 import useCardList from '../../lib/useCardList.js'
 import './nodes.css'
+
+const NODE_ACTIONS = [
+  BULK_PING,
+  { key: 'nodeReset', icon: 'reset', tone: 'gold' },
+  { key: 'kernel', icon: 'tune', tone: 'acc', choices: [
+    { key: 'apply', icon: 'bolt', tone: 'ok' },
+    { key: 'revert', icon: 'reset', tone: 'gold' },
+  ] },
+  { key: 'deleteNode', icon: 'trash', tone: 'bad' },
+]
 
 function StaleBanner({ count }) {
   if (!count) return null
@@ -100,6 +112,11 @@ export default function NodesPage({ active }) {
   const order = useCardReorder('nodes', nodes.map((n) => n.id), reload)
   const byId = new Map(nodes.map((n) => [n.id, n]))
   const ordered = order.map((id) => byId.get(id)).filter(Boolean)
+  const actions = useBulkActions({ list: data ? ordered : null, onDone: reload })
+  const exitSelection = actions.exit
+  useEffect(() => {
+    if (!active) exitSelection()
+  }, [active, exitSelection])
   const live = (snapshot) => byId.get(snapshot.id) || snapshot
   const listBox = useRef(null)
   useCardList(listBox, data === null ? null : ordered.map((n) => n.id), query, { hold: reorderMode() || listBusy() })
@@ -111,14 +128,15 @@ export default function NodesPage({ active }) {
           <StaleBanner count={staleCount} />
         </Reveal>
       ) : null}
-      <div className="tbtnrow">
+      <div className="tbtnrow tunnel-actions">
         <button className="primary glass" onClick={() => setAdding(true)}>
           <Icon name="addNode" />
           {T('add_node')}
         </button>
+        <BulkButton bulk={actions} />
       </div>
 
-      <Toolbar value={query} placeholder={T('nodes_search')} reorder onSearch={setQuery} />
+      <Toolbar value={query} placeholder={T('nodes_search')} reorder={!actions.selecting} onSearch={setQuery} />
 
       {loadErr ? null : <LoadBar on={data === null} value={progress} />}
       {data === null && !loadErr ? (
@@ -137,6 +155,8 @@ export default function NodesPage({ active }) {
                 <NodeCard
                   key={node.id}
                   node={node}
+                  register={actions.register}
+                  sel={actions.selecting ? { picked: actions.picked.has(node.id), pick: actions.pick } : null}
                   windowHours={data.windowHours}
                   onToggle={onToggle}
                   onChanged={reload}
@@ -155,6 +175,9 @@ export default function NodesPage({ active }) {
         )}
       </div>
 
+      {actions.selecting ? <div className="bulkpad" /> : null}
+      <BulkBar bulk={actions} active={active} />
+      <BulkSheet bulk={actions} links={ordered} actions={NODE_ACTIONS} titleKey="nd_bulk_title" />
       {adding ? <NodeAddModal bulk={bulk} onClose={closeAdd} onAdded={reload} /> : null}
       {editing ? (
         <NodeEditModal node={editing} onClose={() => setEditing(null)} onSaved={reload} />
