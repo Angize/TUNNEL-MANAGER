@@ -2090,6 +2090,41 @@ class ResponsivePanel(unittest.TestCase):
         expect(page.locator(".node[data-rid]")).to_have_count(1)
         expect(bar.locator(".cnt")).to_have_text("1 از 1")
 
+    def test_settings_save_only_the_selected_scope_and_preserve_the_other_draft(self):
+        page = self.page
+        saved = self.data["settings"].copy()
+        posted = []
+        def save(route):
+            body = route.request.post_data_json
+            posted.append(body)
+            saved.update(body)
+            route.fulfill(json={"ok": True, "settings": saved})
+        page.route("**/api/settings-set", save)
+        page.locator(".nav .navi").nth(4).click()
+        tabs = page.locator(".lseg:not(.nested) button")
+        tabs.first.click()
+        toggle = page.locator(".apcard [role=switch]")
+        toggle.click()
+        chosen = toggle.get_attribute("aria-checked") == "true"
+        tabs.nth(3).click()
+        bar = page.locator(".savedock:not([inert])")
+        expect(bar).to_have_count(0)
+        field = page.locator(".lpane:not([inert]) input:visible").first
+        value = str(int(field.input_value()) + 1)
+        field.fill(value)
+        expect(bar).to_be_visible()
+        tabs.first.click()
+        bar.locator(".primary").click()
+        expect(bar).to_have_count(0)
+        self.assertEqual(posted, [{"api_external": chosen}])
+        tabs.nth(3).click()
+        expect(field).to_have_value(value)
+        expect(bar).to_be_visible()
+        bar.locator(".primary").click()
+        expect(bar).to_have_count(0)
+        self.assertEqual(len(posted), 2)
+        self.assertNotIn("api_external", posted[1])
+
     def test_save_is_reachable_on_long_api_page_after_resizing(self):
         self.page.locator(".nav .navi").nth(4).click()
         self.page.locator(".lseg:not(.nested) button").first.click()
