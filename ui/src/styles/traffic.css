@@ -124,3 +124,6 @@
   margin: 0 0 12px;
   flex-wrap: wrap;
 }
+
+.traf-perspective { color: var(--sub); margin-block: .65rem .15rem; font-size: .82rem; }
+.traf-perspective bdi { color: var(--tx); font-weight: 600; }
