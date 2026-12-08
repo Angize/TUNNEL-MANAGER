@@ -55,12 +55,12 @@ function formErrors(form, source) {
   return errors
 }
 
-export default function TransferModal({ node, nodes, filtered, minimized, onMinimize, onRestore, onClose }) {
-  const [form, setForm] = useState(empty)
-  const [step, setStep] = useState(0)
+export default function TransferModal({ node, nodes, filtered, resume, minimized, onMinimize, onRestore, onClose }) {
+  const [form, setForm] = useState(() => resume ? { ...empty, name: resume.name } : empty)
+  const [step, setStep] = useState(resume ? 1 : 0)
   const [errors, setErrors] = useState({})
   const [inventory, setInventory] = useState(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(!!resume)
   const [fault, setFault] = useState('')
   const [selected, setSelected] = useState([])
   const [clean, setClean] = useState(false)
@@ -69,11 +69,15 @@ export default function TransferModal({ node, nodes, filtered, minimized, onMini
     onFinished(success, banner, transfer) {
       if (success) {
         setInventory(destinationInventory(transfer))
+        if (resume) setStep(2)
         runPageRefresh()
       }
       setBusy(false)
     }
   })
+  useEffect(() => {
+    if (resume) start(resume.job)
+  }, [resume, start])
   const failed = !!fault || (progress?.finished && !progress.success)
   const proxies = useProxies()
   const [chosenProxy, setChosenProxy] = useState(null)

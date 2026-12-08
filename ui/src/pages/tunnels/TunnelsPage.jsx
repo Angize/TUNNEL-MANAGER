@@ -18,7 +18,7 @@ import usePolledData from '../../lib/usePolledData.js'
 import usePageQuery from '../../lib/pageQuery.js'
 import { registerCommand } from '../../lib/pageCommand.js'
 import useBulk from '../../lib/useBulk.js'
-import { BulkBar, BulkButton, BulkSheet } from '../../components/Bulk.jsx'
+import { BulkBar, BulkButton, BulkProgress, BulkSheet } from '../../components/Bulk.jsx'
 import useCardReorder from '../../lib/useCardReorder.js'
 import { listBusy, reorderMode } from '../../lib/reorder.js'
 import useCardList from '../../lib/useCardList.js'
@@ -96,7 +96,7 @@ export default function TunnelsPage({ active }) {
     query,
     { hold: reorderMode() || listBusy(), slides: (key) => !key.startsWith('pend_') }
   )
-  const bulk = useBulk({ list: list === null ? null : ordered, command: 'tunnels:checkall', onDone: afterAction })
+  const bulk = useBulk({ scope: 'tunnels', list: list === null ? null : ordered, command: 'tunnels:checkall' })
   const bulkExit = bulk.exit
 
   useEffect(() => {
@@ -113,6 +113,7 @@ export default function TunnelsPage({ active }) {
         </button>
         <BulkButton bulk={bulk} />
       </div>
+      <BulkProgress bulk={bulk} />
 
       <Toolbar value={query} placeholder={T('tun_search')} reorder onSearch={setQuery} />
 
@@ -135,7 +136,7 @@ export default function TunnelsPage({ active }) {
                 onEdit={setEditing}
                 onReload={afterAction}
                 onTag={setTag}
-                register={bulk.register}
+
                 sel={bulk.selecting ? { picked: bulk.picked.has(link.id), pick: bulk.pick } : null}
               />
             ))}

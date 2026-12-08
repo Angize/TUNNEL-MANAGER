@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import OperationsButton from '../components/OperationsButton.jsx'
 import Icon from '../components/Icon.jsx'
 import useIndicator from '../lib/useIndicator.js'
 import { T } from '../i18n/fa.js'
@@ -65,6 +66,7 @@ export default function Sidebar({ page, counts, unread, dark, onNavigate, onTogg
             )}
           </a>
         ))}
+        <OperationsButton desktop active={page === 'operations'} />
         <a className="navi" {...pressable(onToggleTheme)}>
           <Icon name={dark ? 'sun' : 'moon'} />
           <span>{T(dark ? 'theme_to_light' : 'theme_to_dark')}</span>

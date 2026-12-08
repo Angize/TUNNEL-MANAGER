@@ -1,11 +1,12 @@
-import { memo, useState } from 'react'
+import { memo } from 'react'
 import AccordionCard from '../../components/AccordionCard.jsx'
 import Icon from '../../components/Icon.jsx'
 import ActBtn from '../../components/ActBtn.jsx'
 import { useActionBusy } from '../../lib/useBusy.js'
 import { T, TF } from '../../i18n/fa.js'
 import { apiPost } from '../../lib/api.js'
-import { postError, readError, translateError } from '../../lib/errors.js'
+import { useDiagnostic } from '../../state/Operations.jsx'
+import { postError, translateError } from '../../lib/errors.js'
 import { confirmBox } from '../../lib/dialog.js'
 import { toast } from '../../lib/toast.js'
 import { num } from '../../lib/num.js'
@@ -80,7 +81,10 @@ function UsedBy({ nodes, tunnels, panel, cdn }) {
 }
 
 function ProxyCard({ proxy, onEdit, onChanged }) {
-  const [msg, setMsg] = useState(null)
+  const diagnostic = useDiagnostic('proxies', proxy.id)
+  const row = diagnostic.row
+  const msg = row?.state === 'ok' ? T('px_up') + ' · ' + num(row.result?.ms) + 'ms · ' + T('px_google') + ' ' + num(row.result?.reach) + 'ms'
+    : row?.state === 'run' || row?.state === 'wait' ? T('px_testing') : row?.detail
 
   const status = proxy.status
   const dot = proxy.online ? 'on' : proxy.pending ? '' : 'off'
@@ -90,24 +94,7 @@ function ProxyCard({ proxy, onEdit, onChanged }) {
 
   const [busyAct, withBusy] = useActionBusy()
 
-  const test = async () => {
-    const r = await withBusy('test', () => {
-      setMsg({ cls: '', text: T('px_testing') })
-      return apiPost('proxy-test', { id: proxy.id })
-    })
-    if (!r) return
-    const d = r.d
-    if (r.ok && d.ok) {
-      setMsg({
-        cls: 'ok',
-        text:
-          T('px_up') + ' · ' + num(d.ms) + 'ms · ' + T('px_google') + ' ' + num(d.reach) + 'ms',
-        check: true,
-      })
-    } else {
-      setMsg({ cls: 'err', text: readError(r) })
-    }
-  }
+  const test = () => withBusy('test', () => diagnostic.start('ping'))
 
   const remove = async () => {
     if (!(await confirmBox(T('px_del_confirm'), T('confirm_del')))) return
@@ -146,11 +133,11 @@ function ProxyCard({ proxy, onEdit, onChanged }) {
       )}
       <UsedBy nodes={proxy.nodes} tunnels={proxy.tunnels} panel={proxy.panel} cdn={proxy.cdn} />
       <div className="nact iconly">
-        <ActBtn cls="ok" icon="probe" title={T('px_test')} busy={busyAct === 'test'} locked={!!busyAct} onClick={test} />
+        <ActBtn cls="ok" icon="probe" title={T('px_test')} busy={busyAct === 'test' || row?.state === 'run' || row?.state === 'wait'} locked={!!busyAct || row?.state === 'run' || row?.state === 'wait'} onClick={test} />
         <ActBtn cls="warn" icon="pen" title={T('tip_edit')} locked={!!busyAct} onClick={() => onEdit(proxy)} />
         <ActBtn cls="danger" icon="trash" title={T('tip_delete')} busy={busyAct === 'del'} locked={!!busyAct} onClick={remove} />
       </div>
-      <Msg text={msg && msg.text} cls={msg && msg.cls} check={msg && msg.check} />
+      <Msg text={msg} cls={row?.state === 'fail' ? 'err' : 'ok'} check={row?.state === 'ok'} />
     </AccordionCard>
   )
 }

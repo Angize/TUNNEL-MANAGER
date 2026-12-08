@@ -14,7 +14,7 @@ import { apiGet, apiPost, NET_TIMEOUT } from '../../lib/api.js'
 import { postError } from '../../lib/errors.js'
 import { registerCommand } from '../../lib/pageCommand.js'
 import useBulk from '../../lib/useBulk.js'
-import { BulkBar, BulkButton, BulkSheet } from '../../components/Bulk.jsx'
+import { BulkBar, BulkButton, BulkProgress, BulkSheet } from '../../components/Bulk.jsx'
 import { toast } from '../../lib/toast.js'
 import { num } from '../../lib/num.js'
 import usePolledData from '../../lib/usePolledData.js'
@@ -115,7 +115,7 @@ export default function CorePage({ active }) {
     query,
     { hold: reorderMode() || listBusy(), slides: (key) => !key.startsWith('pend_') }
   )
-  const bulk = useBulk({ list: list === null ? null : ordered, command: 'core:checkall', onDone: afterAction })
+  const bulk = useBulk({ scope: 'core', list: list === null ? null : ordered, command: 'core:checkall' })
   const bulkExit = bulk.exit
 
   useEffect(() => {
@@ -132,6 +132,7 @@ export default function CorePage({ active }) {
         </button>
         <BulkButton bulk={bulk} />
       </div>
+      <BulkProgress bulk={bulk} />
 
       <Toolbar value={query} placeholder={T('core_search')} reorder onSearch={setQuery} />
 
@@ -155,7 +156,7 @@ export default function CorePage({ active }) {
                 onEdit={setEditing}
                 onReload={afterAction}
                 onTag={setTag}
-                register={bulk.register}
+
                 sel={bulk.selecting ? { picked: bulk.picked.has(link.id), pick: bulk.pick } : null}
               />
             ))}

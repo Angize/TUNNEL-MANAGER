@@ -4,6 +4,7 @@ import ActBtn from '../../components/ActBtn.jsx'
 import CardResult from '../../components/CardResult.jsx'
 import CopyValue from '../../components/CopyValue.jsx'
 import Icon from '../../components/Icon.jsx'
+import { useDiagnostic } from '../../state/Operations.jsx'
 import { apiPost } from '../../lib/api.js'
 import { confirmBox } from '../../lib/dialog.js'
 import { postError } from '../../lib/errors.js'
@@ -121,7 +122,16 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
   const status = stale ? 'بدون گزارش' : failed ? 'خطا' : !complete ? 'در انتظار' : row.paused ? 'خاموش' : 'اعمال شده'
   const toggle = row.paused ? 'enable' : 'disable'
   const toggleLabel = row.paused ? 'روشن کردن مسیر' : 'توقف مسیر'
-  const message = result?.revision === row.revision ? result?.message : null
+  const diagnostic = useDiagnostic('directional', row.id, row.revision)
+  const last = diagnostic.row
+  let saved = null
+  if (last) {
+    if (last.state === 'wait' || last.state === 'run') saved = { text: last.action === 'speed' ? 'در حال اندازه‌گیری سرعت مسیر…' : 'در حال بررسی اتصال از نود ورودی…' }
+    else if (last.result && ('received' in last.result || 'secs' in last.result)) {
+      saved = { ...(last.action === 'speed' ? speedViewedFromPeer(last.result) : pingResult(last.result)), time: last.time * 1000 }
+    } else saved = { cls: 'err', text: last.detail }
+  }
+  const message = result?.revision === row.revision ? result.message : saved
   const ingressName = at(data, row.ingress)
   const lanes = [
     { ...laneHeading(ingressName, false), hops: [{ id: row.up, path: up, from: row.ingress, to: exit }] },
@@ -136,32 +146,31 @@ export default function RouteCard({ row, data, byId, stale, onEdit, onRemove, on
     if (confirmAction[action] && !await confirmBox(...confirmAction[action])) return
     const test = action === 'check' || action === 'speed'
     const show = message => setResult({ revision: row.revision, message })
-    if (test) show({ text: action === 'speed' ? 'در حال اندازه‌گیری سرعت مسیر…' : 'در حال بررسی اتصال از نود ورودی…' })
+    if (test) {
+      setResult(null)
+      await diagnostic.start(action === 'check' ? 'ping' : 'speed')
+      return
+    }
     const request = requestLabels[action]
     if (request) {
       openCard('dir-' + row.id)
       setSubmitting(request)
     }
     try {
-      const response = await apiPost(test ? 'directional-' + action : 'directional-action', { id: row.id, revision: row.revision, action })
+      const response = await apiPost('directional-action', { id: row.id, revision: row.revision, action })
       if (!response.ok || !response.d.ok) {
         const text = postError(response)
         if (action === toggle) toast(text, 'err')
         else show({ cls: 'err', text })
         return
       }
-      if (test) {
-        const verdict = action === 'speed'
-          ? speedViewedFromPeer(response.d)
-          : pingResult(response.d)
-        show({ ...verdict, time: Date.now() })
-      } else await onRefresh()
+      await onRefresh()
     } finally {
       if (request) setSubmitting('')
     }
   }
   const act = (key, title, icon, cls, disabled = false) => <ActBtn title={title} icon={icon} cls={cls}
-    busy={busy === key} locked={!!busy || disabled} onClick={() => withBusy(key, () => run(key))} />
+    busy={busy === key} locked={!!busy || disabled || (last?.state === 'wait' || last?.state === 'run') && (key === 'check' || key === 'speed')} onClick={() => withBusy(key, () => run(key))} />
   const entry = stateFor(row.ingress)
   const head = <div className="hmain"><div className="hrow1">
     <bdi className="hname" title={row.name}>{row.name}</bdi>

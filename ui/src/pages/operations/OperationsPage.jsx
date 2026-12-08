@@ -1,0 +1,148 @@
+import { useEffect, useRef, useState } from 'react'
+import Icon from '../../components/Icon.jsx'
+import Select from '../../components/Select.jsx'
+import { apiGet } from '../../lib/api.js'
+import { readError } from '../../lib/errors.js'
+import { getLS } from '../../lib/storage.js'
+import { useOperations, operationTitle } from '../../state/Operations.jsx'
+import { useOpenTransfer } from '../../state/NodeJobs.jsx'
+import { toast } from '../../lib/toast.js'
+import './operations.css'
+
+const tabs = { run: 'در حال اجرا', wait: 'در صف', done: 'پایان‌یافته' }
+const statuses = { run: 'در حال اجرا', wait: 'در صف', ok: 'موفق', fail: 'ناموفق', skip: 'اجرا نشد', unknown: 'نیاز به بررسی' }
+const units = { nodes: 'نود', core: 'تونل', tunnels: 'تونل', proxies: 'پروکسی', directional: 'مسیر' }
+const icons = { apply: 'tune', revert: 'tune', updateCore: 'cpu', updateAgent: 'deploy', installBatch: 'addNode',
+  install: 'addNode', transfer: 'nodeTransfer', ping: 'probe', speed: 'speed', nodeReset: 'reset', deleteNode: 'trash' }
+const digits = new Intl.NumberFormat('fa-IR')
+const f = n => digits.format(n)
+
+function badge(job) {
+  if (job.attention && !job.ended) return ['wait', 'منتظر انتخاب تونل']
+  if (job.paused && !job.ended) return ['wait', 'مکث شده']
+  if (job.state !== 'done') return [job.state, job.stopped ? 'در حال توقف' : tabs[job.state]]
+  if (job.counts.unknown) return ['unknown', statuses.unknown]
+  if (job.counts.fail) return ['fail', 'پایان با خطا']
+  if (job.counts.skip) return ['skip', 'پایان با موارد اجرا‌نشده']
+  return ['ok', 'انجام شد']
+}
+
+const startTime = new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' })
+
+function Summary({ job, detail }) {
+  const [tone, label] = badge(job)
+  const done = job.total - job.counts.run - job.counts.wait
+  const pct = Math.round(done * 100 / Math.max(1, job.total))
+  const unit = ['install', 'transfer'].includes(job.action) && !job.transferStarted ? 'مرحله'
+    : job.transferStarted ? 'تونل' : ['routeApply', 'enable', 'disable'].includes(job.action) ? 'نود' : units[job.scope]
+  return <>
+    <div className="op-heading">
+      {!detail && <span className={'op-icon ' + tone}><Icon name={icons[job.action] || 'queue'} /></span>}
+      <div className="op-grow"><b>{detail ? 'پیشرفت عملیات' : operationTitle(job)}</b>
+        {!detail && <small>{job.target || (f(job.total) + ' ' + unit)} · شروع {startTime.format(job.created * 1000)}</small>}</div>
+      <span className={'op-pill ' + tone}>{label}</span>
+    </div>
+    <div className="op-stat"><span><strong>{f(done)}</strong> از {f(job.total)} {unit} تکمیل شده</span><b>{f(pct)}٪</b></div>
+    <progress className={'op-progress ' + tone} max="100" value={pct} aria-label="پیشرفت عملیات" />
+  </>
+}
+
+function TaskDetails({ job, onBack, onNavigate }) {
+  const { control } = useOperations()
+  const resume = useOpenTransfer()
+  const [filter, setFilter] = useState('')
+  const [query, setQuery] = useState('')
+  const [limit, setLimit] = useState(50)
+  const [busy, setBusy] = useState(false)
+  const rows = job.rows.filter(r => (!filter || r.state === filter) && r.name.toLowerCase().includes(query.trim().toLowerCase()))
+  async function command(key) {
+    if (busy) return
+    setBusy(true)
+    try {
+      if (key === 'select') {
+        const { nodes } = await apiGet('nodes')
+        const source = nodes.find(n => n.id === job.source)
+        if (!source) throw Error('نود مبدأ پیدا نشد.')
+        resume(source, nodes, false, { job: job.handle, name: job.target })
+      } else await control(job, key)
+    } catch (e) { toast(readError(e), 'err') }
+    finally { setBusy(false) }
+  }
+  return <section className="op-page">
+    <button className="op-back" onClick={onBack}><Icon name="back" />همهٔ عملیات</button>
+    <h1><Icon name={icons[job.action] || 'queue'} />{operationTitle(job)}</h1>
+    <div className="card op-card"><Summary job={job} detail />
+      <div className="op-counts">{['ok', 'run', 'wait', 'fail', 'skip', 'unknown'].filter(key => job.counts[key] || key === 'ok').map(key =>
+        <span key={key} className={'op-state ' + key}>{f(job.counts[key])} {statuses[key]}</span>)}</div>
+      {!job.ended && <div className="op-controls">
+        {job.attention && <button className="primary" disabled={busy} onClick={() => command('select')}>انتخاب تونل‌ها</button>}
+        {job.controls.map(k => <button key={k} className={'ghost ' + (k === 'stop' ? 'op-stop' : '')} disabled={busy} onClick={() => command(k)}>
+          {k === 'stop' ? 'توقف عملیات' : k === 'pause' ? 'مکث' : 'ادامه'}</button>)}
+      </div>}
+    </div>
+    <div className="op-filters"><h2>وضعیت هر {job.scope === 'nodes' && !job.attention && !job.transferStarted && !['install', 'transfer', 'stage'].includes(job.action) ? 'نود' : 'مورد'}</h2>
+      <Select aria-label="فیلتر وضعیت" value={filter} items={[{ v: '', label: 'همهٔ وضعیت‌ها' }, ...Object.entries(statuses).map(([v, label]) => ({ v, label }))]}
+        onChange={v => { setFilter(v); setLimit(50) }} />
+    </div>
+    <div className="card op-card">
+      <input type="search" className="op-search" value={query} placeholder="جستجوی نام…" aria-label="جستجوی نام"
+        onChange={e => { setQuery(e.target.value); setLimit(50) }} />
+      <ul className="op-rows">{rows.slice(0, limit).map(r => <li key={r.id}>
+        <div className="op-grow"><bdi>{r.name}</bdi>{r.detail && <small>{r.detail}</small>}</div>
+        <span className={'op-state ' + r.state}>{statuses[r.state]}{r.state === 'run' && r.pct > 0 ? ' · ' + f(r.pct) + '٪' : ''}</span>
+      </li>)}</ul>
+      {!rows.length && <p className="muted">موردی پیدا نشد.</p>}
+      {rows.length > limit && <button className="ghost" onClick={() => setLimit(limit + 50)}>نمایش بیشتر</button>}
+    </div>
+    {job.action === 'installBatch' && !job.ended && <button className="ghost" onClick={() => onNavigate('nodes')}>مشاهدهٔ نصب گروهی در نودها</button>}
+  </section>
+}
+
+function detailId() {
+  return new URLSearchParams(location.hash.slice(1)).get('operation') || ''
+}
+
+export default function OperationsPage({ onNavigate }) {
+  const { jobs, version, open, error, refresh } = useOperations()
+  const [tab, setTab] = useState('run')
+  const [id, setId] = useState(detailId)
+  const [detail, setDetail] = useState(null)
+  const [failure, setFailure] = useState('')
+  const [retry, setRetry] = useState(0)
+  const [limit, setLimit] = useState(50)
+  const heading = useRef(null)
+  useEffect(() => {
+    const changed = () => setId(detailId())
+    window.addEventListener('hashchange', changed)
+    return () => window.removeEventListener('hashchange', changed)
+  }, [])
+  useEffect(() => {
+    if (!id) return
+    let alive = true
+    apiGet('operations?id=' + encodeURIComponent(id)).then(d => {
+      if (alive) { setDetail(d.job); setFailure('') }
+    }).catch(e => { if (alive) setFailure(readError(e)) })
+    return () => { alive = false }
+  }, [id, version, retry])
+  useEffect(() => { heading.current?.focus(); window.scrollTo(0, 0) }, [id])
+  const list = jobs.filter(j => j.state === tab)
+  const back = () => { setTab(jobs.find(j => j.id === id)?.state || 'run'); setFailure(''); open() }
+  if (id) return <div ref={heading} className="op-focus" tabIndex={-1}>
+    {(failure || error) && <p className="flderr" role="alert">{failure || error} <button onClick={() => setRetry(n => n + 1)}>تلاش دوباره</button></p>}
+    {detail?.id === id ? <TaskDetails key={id} job={detail} onBack={back} onNavigate={onNavigate} />
+      : <section className="op-page"><button className="op-back" onClick={back}>بازگشت به عملیات</button>{!failure && <p>در حال دریافت جزئیات…</p>}</section>}
+  </div>
+  return <section className="op-page op-focus" ref={heading} tabIndex={-1}>
+    <button className="op-back" onClick={() => onNavigate(getLS('tnl_operations_from') || 'overview')}><Icon name="back" />بازگشت به پنل</button>
+    <h1><Icon name="queue" />عملیات</h1>
+    <div className="op-tabs" role="group" aria-label="وضعیت عملیات">{Object.entries(tabs).map(([v, t]) =>
+      <button key={v} aria-pressed={tab === v} onClick={() => { setTab(v); setLimit(50) }}>{t} <b>{f(jobs.filter(j => j.state === v).length)}</b></button>)}</div>
+    {error && <p className="flderr" role="alert">{error} <button onClick={refresh}>تلاش دوباره</button></p>}
+    {list.slice(0, limit).map(job => <button key={job.id} className="card op-card op-link" onClick={() => open(job.id)}>
+      <Summary job={job} /><span className="op-foot"><span>{job.current ? <>در حال اجرا روی <bdi>{job.current}</bdi>{job.counts.run > 1 && <> و {f(job.counts.run - 1)} مورد دیگر</>}</> :
+        new Date(job.created * 1000).toLocaleString('fa-IR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span><b>جزئیات <Icon name="back" /></b></span>
+    </button>)}
+    {!error && !list.length && <p className="card empty muted">{version ? 'عملیاتی در این بخش نیست.' : 'در حال دریافت عملیات…'}</p>}
+    {list.length > limit && <button className="ghost" onClick={() => setLimit(limit + 50)}>نمایش بیشتر</button>}
+  </section>
+}

@@ -4125,10 +4125,22 @@ def api_transfer_prepare(d):
     pon, pid = valid_proxy_ref(d if "proxy_on" in d else known or {})
     jid = _install_start(plan, pon, pid, lambda args: threading.Thread(
         target=_install_worker, args=(*args, d["source"]), daemon=True).start(), steps=_TRANSFER_STEPS)
+    _operation_watch("transfer-" + jid, "nodes", "transfer", jid, _install_operation(jid, plan["name"], d["source"]))
     return {"ok": True, "job": jid}
 
 
+def _install_resource(host):
+    host = host.lower()
+    return next((n["id"] for n in _NODES.snap.rows if n["host"].lower() == host), "host:" + host)
+
+
 def _install_worker(jid, cfg, name, agent_port, pon, pid, source=None):
+    target = _install_resource(cfg["host"])
+    with _operations.slot(("transfer-" if source else "install-") + jid, [target, source] if source else [target]):
+        _install_worker_inner(jid, cfg, name, agent_port, pon, pid, source)
+
+
+def _install_worker_inner(jid, cfg, name, agent_port, pon, pid, source=None):
     def fail(key, msg, log=""):
         label = _install_step(jid, key, "err", msg, log)
         _install_finish(jid, False, tx("نصب در مرحلهٔ «{0}» متوقف شد", "the install stopped at step '{0}'", label))
@@ -4306,7 +4318,7 @@ def _install_start(plan, pon, pid, launch, steps=_INSTALL_STEPS):
                 _install_jobs.pop(k, None)
             if any(not j["done"] and j["host"].lower() == plan["host"].lower() for j in _install_jobs.values()):
                 raise Bad("install_running", "آماده‌سازی این سرور از قبل در حال انجام است", "this server is already being prepared")
-            _install_jobs[jid] = {"steps": [{"key": k, "label": l, "state": "wait", "detail": "", "log": ""}
+            _install_jobs[jid] = {"job_id": jid, "steps": [{"key": k, "label": l, "state": "wait", "detail": "", "log": ""}
                                             for k, l in steps],
                                   "done": False, "ok": False, "banner": "", "node_id": None, "ts": now,
                                   "host": plan["host"], "port": plan["port"]}
@@ -4328,6 +4340,7 @@ def api_node_install(d):
     pon, pid = valid_proxy_ref(d)
     jid = _install_start(plan, pon, pid,
                          lambda args: threading.Thread(target=_install_worker, args=args, daemon=True).start())
+    _operation_watch("install-" + jid, "nodes", "install", jid, _install_operation(jid, plan["name"], ""))
     return {"ok": True, "job": jid}
 
 
@@ -4384,7 +4397,7 @@ def _batch_row(r):
 def _batch_run(b, i, args):
     with _install_lock:
         b["rows"][i]["job"] = args[0]
-    _install_worker(*args)
+    _install_worker_inner(*args)
     with _install_lock:
         j = _install_jobs.get(args[0])
         b["rows"][i]["final"] = _job_row(j) if j else None
@@ -4402,7 +4415,12 @@ def _batch_pump(b):
             i = b["queue"].pop(0)
             plan, b["plans"][i] = b["plans"][i], None
         try:
-            _install_start(plan, b["pon"], b["pid"], lambda args, i=i: _batch_run(b, i, args))
+            with _operations.slot("batch-" + b["id"], [_install_resource(plan["host"])]):
+                with _install_lock:
+                    if b["stopped"]:
+                        b["rows"][i]["stop"] = True
+                        continue
+                _install_start(plan, b["pon"], b["pid"], lambda args, i=i: _batch_run(b, i, args))
         except Exception as e:
             with _install_lock:
                 b["rows"][i]["error"] = _why(e)
@@ -4451,6 +4469,7 @@ def api_node_install_batch(d):
     except Exception:
         _release_proxies("batch:" + b["id"])
         raise
+    _operation_watch("batch-" + b["id"], "nodes", "installBatch", b["id"], _batch_operation(b))
     for _ in range(b["pumps"]):
         threading.Thread(target=_batch_pump, args=(b,), daemon=True).start()
     with _install_lock:
@@ -4523,6 +4542,7 @@ def api_install_batch_retry(d):
         if spawn:
             b["pumps"] = 1
         view = _batch_view(b)
+    _operation_watch("batch-" + b["id"], "nodes", "installBatch", b["id"], _batch_operation(b))
     if spawn:
         threading.Thread(target=_batch_pump, args=(b,), daemon=True).start()
     return view
@@ -5170,7 +5190,7 @@ def _push_job_new(kind, nodes):
             _push_batch.clear()
             _push_final = None
         _push_batch.add(jid)
-        _push_jobs[jid] = {"kind": kind, "order": [n["id"] for n in nodes], "done": False, "ts": now,
+        _push_jobs[jid] = {"claimed": set(), "kind": kind, "order": [n["id"] for n in nodes], "done": False, "ts": now,
                            "cancel": False, "paused": False,
                            "nodes": {n["id"]: {"name": n["name"], "state": "wait", "pct": 0,
                                                "step": "", "si": 0, "sn": 0, "remote": False,
@@ -5180,6 +5200,7 @@ def _push_job_new(kind, nodes):
 
 def _push_start(kind, nodes, plan):
     jid = _push_job_new(kind, nodes)
+    _operation_watch("push-" + jid, "nodes", "updateAgent" if kind == "agent" else "updateCore", jid, _push_operation(jid))
     threading.Thread(target=_push_worker, args=(jid, nodes, plan), daemon=True).start()
     return jid
 
@@ -5349,7 +5370,7 @@ def _push_paused(jid):
         return bool(j and j.get("paused") and not j.get("cancel"))
 
 
-def _push_next(jid, first):
+def _push_next(jid):
     with _push_lock:
         j = _push_jobs.get(jid)
         if not j:
@@ -5359,8 +5380,8 @@ def _push_next(jid, first):
         if j.get("paused"):
             return "wait" if any(v["state"] == "wait" for v in j["nodes"].values()) else None
         for nid in j["order"]:
-            if j["nodes"][nid]["state"] == "wait":
-                j["nodes"][nid].update(state="run", step=first[0], si=1, sn=first[1], pct=0)
+            if j["nodes"][nid]["state"] == "wait" and nid not in j["claimed"]:
+                j["claimed"].add(nid)
                 return nid
     return None
 
@@ -5368,11 +5389,18 @@ def _push_next(jid, first):
 def _push_worker(jid, nodes, payload):
     def loop():
         while True:
-            nid = _push_next(jid, (payload[0][0], len(payload)))
+            nid = _push_next(jid)
             if nid is None:
                 return
             if nid != "wait":
-                _push_one(jid, nid, payload)
+                with _operations.slot("push-" + jid, [nid]):
+                    with _push_lock:
+                        job = _push_jobs[jid]
+                        job["claimed"].discard(nid)
+                        if job.get("cancel") or job.get("paused"):
+                            continue
+                        job["nodes"][nid].update(state="run", step=payload[0][0], si=1, sn=len(payload))
+                    _push_one(jid, nid, payload)
                 continue
             time.sleep(0.3)
 
@@ -6050,41 +6078,44 @@ _stage_job = {"id": "", "version": "", "sent": 0, "total": 0, "done": True, "can
 _stage_job_lock = threading.Lock()
 
 
-def _stage_job_view():
+def _stage_job_view(job=None):
     with _stage_job_lock:
-        j = dict(_stage_job)
+        j = dict(_stage_job if job is None else job)
     pct = int(100 * j["sent"] / j["total"]) if j["total"] else 0
-    return {"ok": True, "job": j["id"], "version": j["version"], "done": j["done"], "cancel": j["cancel"],
+    return {"ok": True, "job": j["id"], "version": j["version"], "done": j["done"], "cancel": j["cancel"], "started": j.get("started", False),
             **({"code": j["code"], "error": j["error"]} if j["code"] else {}),
             "arches": j["arches"], "missing": j["missing"], "pct": max(0, min(100, pct))}
 
 
-def _stage_run(version):
+def _stage_run(version, job):
     def note(sent, total):
         with _stage_job_lock:
-            _stage_job["sent"], _stage_job["total"] = sent, total
+            job["sent"], job["total"] = sent, total
 
     def stop():
         with _stage_job_lock:
-            return _stage_job["cancel"]
+            return job["cancel"]
 
     try:
+        if stop():
+            raise _Cancelled()
         info = _stage_core(version, on_progress=note, should_abort=stop)
         with _stage_job_lock:
-            _stage_job.update(version=info["version"], arches=info["arches"],
+            job.update(version=info["version"], arches=info["arches"],
                               missing=info["missing"], sent=1, total=1)
     except _Cancelled:
         with _stage_job_lock:
-            _stage_job.update(code="cancelled", error=tx("لغو شد", "cancelled"))
+            job.update(code="cancelled", error=tx("لغو شد", "cancelled"))
     except Exception as e:
         with _stage_job_lock:
-            _stage_job.update(code="download_failed", error=_gh_why(e))
+            job.update(code="download_failed", error=_gh_why(e))
     finally:
         with _stage_job_lock:
-            _stage_job["done"] = True
+            job["done"] = True
 
 
 def api_core_stage(d):
+    global _stage_job
     version = str(d.get("version") or "latest").strip() or "latest"
     if version == "custom":
         raise Bad("custom_not_stageable", "باینریِ آپلودشده از گیت‌هاب گرفته یا انتخاب نمی‌شود — همان را با «نصب روی همه» در ردیفِ هسته، یا دکمهٔ «هسته» در ردیفِ هر نود نصب کن",
@@ -6103,10 +6134,19 @@ def api_core_stage(d):
         if not _stage_job["done"]:
             raise Bad("download_running", "یک دانلود همین حالا در جریان است — صبر کن یا لغوش کن",
                       "a download is already running — wait or cancel it")
-        _stage_job.update(id=secrets.token_hex(6), version=version, sent=0, total=0, done=False,
-                          cancel=False, code="", error="", arches=[], missing=[])
-        jid = _stage_job["id"]
-    threading.Thread(target=_stage_run, args=(version,), daemon=True).start()
+        jid = secrets.token_hex(6)
+        job = dict(id=jid, version=version, sent=0, total=0, done=False, started=False,
+                   cancel=False, code="", error="", arches=[], missing=[])
+        _stage_job = job
+    _operation_watch("stage-" + jid, "nodes", "stage", jid, _stage_operation(job))
+    def stage():
+        with _operations.slot("stage-" + jid, ["panel-stage"]):
+            with _stage_job_lock:
+                job["started"] = True
+            _stage_run(version, job)
+            _operation_sample("stage-" + jid)
+
+    threading.Thread(target=stage, daemon=True).start()
     return {"ok": True, "meta_only": False, "done": False, "job": jid}
 
 
@@ -6116,7 +6156,7 @@ def api_core_stage_status(d):
 
 def api_core_stage_cancel(d):
     with _stage_job_lock:
-        if _stage_job["done"]:
+        if _stage_job["done"] or d.get("job") and d["job"] != _stage_job["id"]:
             return {"ok": True, "done": True}
         _stage_job["cancel"] = True
     return {"ok": True, "done": False}
@@ -7286,7 +7326,8 @@ def api_create_tunnel(d):
     return act_start("new:" + secrets.token_hex(4), build,
                      target="%s ↔ %s" % ((A or {}).get("name", "?"), (B or {}).get("name", "?")),
                      page="core" if ttype == "core" else "tunnels",
-                     ttype=_create_family(d, ttype), more={"name": "", "link": ""})
+                     ttype=_create_family(d, ttype), more={"name": "", "link": ""},
+                     resources=[n["id"] for n in (A, B) if n], action="createLink")
 
 
 RAW_DPORTS_MAX = 16
@@ -7830,7 +7871,7 @@ def api_delete_link(d):
         finally:
             _name_free(h["key"])
 
-    return act_link(d, run)
+    return act_link(d, run, "deleteLink")
 
 
 DELETE_STEPS = 3
@@ -8197,10 +8238,11 @@ def _transfer_batch(job, ids, clean):
             finally:
                 _name_free(h["key"])
                 _release_edges(h["key"])
-        publish(lid, "run")
         try:
-            h = _act_open(*_link_act_key({"id": lid}))
-            _act_run(h, move)
+            with _operations.slot("transfer-" + job["job_id"], [v for v in (source, dest, *_link_nodes({"id": lid})) if v]):
+                h = _act_open(*_link_act_key({"id": lid}))
+                publish(lid, "run")
+                _act_run(h, move)
             state = "unknown" if h.get("code") == "transfer_unknown" else h["state"]
             publish(lid, state, h.get("error") or h.get("cleanup") or "")
         except Exception as err:
@@ -8217,7 +8259,7 @@ def api_transfer_run(d):
         raise Bad("transfer_cleanup", "گزینهٔ پاک‌سازی نامعتبر است", "invalid cleanup option")
     with _install_lock:
         job = _install_jobs.get(str(d["job"]))
-        if not job or not job["ok"] or "destination_identity" not in job:
+        if not job or not job["ok"] or job.get("selection_cancelled") or "destination_identity" not in job:
             raise Bad("transfer_not_ready", "مقصد را دوباره بررسی کن", "inspect the destination again")
         if job.get("submission"):
             if job["submission"] != (ids, clean):
@@ -8242,7 +8284,7 @@ def api_edit_link(d):
             _release_proxies(h["key"])
             _release_edges(h["key"])
 
-    return act_link(d, edit)
+    return act_link(d, edit, "editLink")
 
 
 def _pooled(L):
@@ -8708,7 +8750,7 @@ def api_restart_link(d):
         with _PairLock(a, b):
             return _restart_link_impl(d, h)
 
-    return act_link(d, restart)
+    return act_link(d, restart, "restart")
 
 
 def _restart_link_impl(d, h):
@@ -8746,7 +8788,7 @@ def _rebuild_job(d):
 
 
 def api_rebuild_link(d):
-    return act_link(d, _rebuild_job(d))
+    return act_link(d, _rebuild_job(d), "rebuild")
 
 
 REBUILD_STEPS = 4
@@ -10511,6 +10553,8 @@ def api_directional_set(d):
         if row is None and old:
             for nid in _direction_traffic_nodes(old):
                 _tf_forget(nid, (old["name"],))
+    if row:
+        _operation_watch("route-" + row["revision"], "directional", "routeApply", rid, _route_operation(rid, row["revision"]))
     return {"ok": True}
 
 
@@ -10537,6 +10581,7 @@ def api_directional_action(d):
         updated = dict(row, paused=action == "disable", revision=revision, generation=revision)
         with store_tx() as t:
             t.directional(rid, updated)
+    _operation_watch("route-" + revision, "directional", action, rid, _route_operation(rid, revision))
     return {"ok": True}
 
 
@@ -13560,9 +13605,21 @@ def _act_run(h, fn):
                      error=tx_cut(_why(e) if str(e) else _FAILED, 300), ended=int(time.time()))
 
 
-def act_start(key, fn, target="", page="", ttype="", more=None):
+def act_start(key, fn, target="", page="", ttype="", more=None, resources=(), action="linkAct"):
     h = _act_open(key, target, page, ttype, more)
-    threading.Thread(target=_act_run, args=(h, fn), daemon=True).start()
+    opid = "act-" + secrets.token_hex(8)
+    h.update(operation=opid, waiting=True)
+    scope = page or ("core" if (get_link(key.partition(":")[2]) or {}).get("type") == "core" else "tunnels")
+    _operation_watch(opid, scope, action, key, _act_operation(h))
+
+    def run():
+        with _operations.slot(opid, resources):
+            with _act_lock:
+                h["waiting"] = False
+            _act_run(h, fn)
+        _operation_sample(opid)
+
+    threading.Thread(target=run, daemon=True).start()
     return {"ok": True, "act": key}
 
 
@@ -13574,9 +13631,9 @@ def _link_act_key(d):
     return "link:" + str(lid), L.get("name") or ""
 
 
-def act_link(d, fn):
+def act_link(d, fn, action):
     key, name = _link_act_key(d)
-    return act_start(key, fn, target=name)
+    return act_start(key, fn, target=name, resources=[v for v in (*_link_nodes(d), d.get("a_node"), d.get("b_node")) if v], action=action)
 
 
 def _rebuild_now(lid, pin=True):
@@ -13599,12 +13656,560 @@ def api_act_cancel(d):
         h = _acts.get(key)
         if not h or h["state"] != "run":
             raise _no_job()
+        if d.get("operation") and d["operation"] != h.get("operation"):
+            raise _no_job()
         if not h.get("can"):
             raise Bad("job_past_cancel", "این کار از مرحله‌ای گذشته که بشود جلویش را گرفت — تا تمام‌شدنش صبر کن",
                       "this job is past the point where it can be stopped — wait until it finishes")
         h["cancel"] = True
         h["step"] = tx("در حالِ لغو…", "cancelling…")
     return {"ok": True, "act": key}
+
+
+OPERATION_JOBS = 4
+OPERATION_SLOTS = 8
+OPERATION_HISTORY = 7 * 86400
+OPERATION_KEY = "tnlops:"
+_OPERATION_ACTIONS = {
+    "nodes": {"ping", "apply", "revert", "nodeReset", "deleteNode"},
+    "core": {"ping", "speed", "restart", "rebuild", "reset", "on", "off"},
+    "tunnels": {"ping", "speed", "rebuild", "reset", "on", "off"},
+    "directional": {"ping", "speed"},
+    "proxies": {"ping"},
+}
+_OPERATION_FINISHED = ("ok", "fail", "skip", "unknown")
+_OPERATION_STATES = ("wait", "run", *_OPERATION_FINISHED)
+
+
+def _operation_target(scope, rid):
+    if scope == "nodes":
+        rec = get_node(rid)
+        resources = [rid]
+    elif scope == "proxies":
+        rec = get_proxy(rid)
+        resources = ["proxy:" + rid]
+    elif scope == "directional":
+        rec = _M.directional.get(rid)
+        resources = list(_direction_index()[3][rid][0]) if rec else []
+    else:
+        rec = get_link(rid)
+        if rec and (scope == "core") != (rec.get("type") == "core"):
+            rec = None
+        resources = [rec["a_node"], rec["b_node"], *_edge_ids(rec)] if rec else []
+    if not rec:
+        raise _no_item()
+    return rec, sorted(set(resources))
+
+
+def _operation_execute(job, row):
+    key, scope, rid = job["action"], job["scope"], row["id"]
+    rec, resources = _operation_target(scope, rid)
+    if resources != row["resources"]:
+        raise Bad("target_changed", "نودهای این مورد تغییر کرده‌اند؛ انتخاب را دوباره بررسی کنید.")
+    body = {"id": rid}
+    if scope == "nodes":
+        if key == "ping":
+            result = api_node_test(body)
+            info = result.get("info") or {}
+            if result["ok"]:
+                probe = {"rtt_ms": info["rtt_ms"], "hostname": info.get("hostname", "")}
+                if not job.get("bulk") and isinstance(info.get("stats"), dict):
+                    probe["stats"] = info["stats"]
+                return "ok", str(info["rtt_ms"]) + " میلی‌ثانیه", probe
+        elif key in ("apply", "revert"):
+            result = api_node_kernel_tune(dict(body, action=key))
+            if result["ok"] and (result["active"] != (key == "apply") or key == "apply" and result["overridden"]):
+                return "fail", "تنظیمات فعال کرنل با مقدار درخواستی تفاوت دارد.", {}
+        elif key == "nodeReset":
+            result = api_traffic_reset({"node": rid})
+        else:
+            result = api_node_del(body)
+    elif scope == "proxies":
+        result = api_proxy_test(body)
+        if result.get("ok"):
+            return "ok", str(result.get("ms", 0)) + " میلی‌ثانیه", {k: result.get(k) for k in ("ms", "reach")}
+    elif scope == "directional":
+        result = _direction_test(dict(body, revision=row["revision"]), key == "speed")
+        if key == "ping":
+            return ("ok" if result.get("received") else "fail", "%s پاسخ از %s" % (result["received"], result["sent"]),
+                    {k: result.get(k) for k in ("received", "sent", "rtt_ms")})
+    elif key == "ping":
+        if rec.get("enabled") is False:
+            return "skip", "تونل خاموش است.", {}
+        result = api_check_link(body)
+        healthy = all(result[s + "_online"] and (result[s + "_health"] or {}).get("up")
+                      and result[s + "_health"].get("alive") is True for s in ("a", "b"))
+        return ("ok" if healthy else "fail", "اتصال برقرار است" if healthy else "پینگ دو سر تونل تأیید نشد.", result)
+    elif key == "speed":
+        result = api_link_speed(body)
+    elif key == "reset":
+        result = api_traffic_reset(body)
+    elif key in ("on", "off"):
+        if (rec.get("enabled") is not False) == (key == "on"):
+            return "ok", "از قبل در همین وضعیت بود.", {}
+        result = api_link_toggle(dict(body, enabled=key == "on"))
+    else:
+        if key == "rebuild" and link_drift(rid):
+            info = api_link_rebuild_info(body)
+            if not info["edge"] or any(info[s]["drifted"] for s in ("a", "b")):
+                raise Bad("choose_address", "ابتدا نشانی نود را در کارت تونل انتخاب کنید.")
+        h = _act_open(*_link_act_key(body))
+        if key == "rebuild":
+            _act_run(h, _rebuild_job(body))
+        else:
+            with _PairLock(*resources):
+                _act_run(h, lambda handle: _restart_link_impl(body, handle))
+        return {"done": "ok", "cancel": "skip", "fail": "fail"}[h["state"]], h.get("error") or h.get("note", ""), {}
+    if result.get("ok") and key == "speed":
+        speeds = {k: result.get(k) for k in ("secs", "up_mbit", "down_mbit", "up_streams", "down_streams")}
+        up, down = speeds["up_mbit"], speeds["down_mbit"]
+        if scope == "directional":
+            up, down = down, up
+        return "ok" if up and down else "fail", f"آپلود {up} · دانلود {down} مگابیت‌برثانیه", speeds
+    return ("ok" if result.get("ok") else "fail", result.get("error") or result.get("msg") or "", {})
+
+
+class Operations:
+    def __init__(self):
+        self.cv = threading.Condition()
+        self.jobs = {}
+        self.leases = {}
+        self.closed = False
+        self.workers = []
+        self.pending = {}
+        self.generation = 0
+        self.catalog = {}
+        self.summaries = {}
+        self.expiry = 0
+        self.ready = False
+
+    def save(self, job, changed, meta=False, removed=()):
+        mapping = {"r:" + r["id"]: _enc(r) for r in changed}
+        if meta:
+            mapping["meta"] = _enc({k: v for k, v in job.items() if k != "rows"})
+        key = OPERATION_KEY + job["id"]
+        pipe = _redis().pipeline(transaction=True)
+        if removed:
+            pipe.hdel(key, *("r:" + rid for rid in removed))
+        if mapping:
+            pipe.hset(key, mapping=mapping)
+        if job.get("ended"):
+            pipe.expireat(key, int(job["ended"]) + OPERATION_HISTORY)
+        else:
+            pipe.persist(key)
+        try:
+            pipe.execute()
+        except Exception:
+            if not mapping or _redis().hmget(key, list(mapping)) != list(mapping.values()):
+                raise
+
+    def commit(self, job, rows, **fields):
+        old = job["rows"]
+        changed = {r["id"]: r for r in rows}
+        order = fields.get("order") if fields.get("order") != job.get("order") else None
+        removed = old.keys() - set(order) if order is not None else ()
+        summary = self.summaries.get(job["id"])
+        counts = dict(summary["counts"]) if summary else dict.fromkeys(_OPERATION_STATES, 0)
+        for rid in removed:
+            counts[old[rid]["state"]] -= 1
+        for rid, row in changed.items():
+            if rid in old:
+                counts[old[rid]["state"]] -= 1
+            counts[row["state"]] += 1
+        new = dict(job, **fields)
+        if not new.get("observed"):
+            complete = not (counts["wait"] or counts["run"])
+            new["ended"] = (job.get("ended") or time.time()) if complete else 0
+        metadata_changed = not summary or new["ended"] != job["ended"] or any(job.get(k) != v for k, v in fields.items())
+        self.save(new, rows, meta=metadata_changed, removed=removed)
+        old.update(changed)
+        if order is not None:
+            new["rows"] = {rid: old[rid] for rid in order}
+        self.jobs[job["id"]] = new
+        self.summaries[job["id"]] = self.view(new, counts=counts)
+        self.generation += 1
+        if new["ended"]:
+            self.pending.pop(job["id"], None)
+        elif not new.get("observed"):
+            if job["id"] not in self.pending:
+                self.pending[job["id"]] = dict.fromkeys(rid for rid, r in new["rows"].items() if r["state"] == "wait")
+            waiting = self.pending[job["id"]]
+            for row in rows:
+                if row["state"] != "wait":
+                    waiting.pop(row["id"], None)
+        self.cv.notify_all()
+        return new
+
+    def boot(self):
+        with self.cv:
+            for key in _redis().scan_iter(match=OPERATION_KEY + "*"):
+                raw = _redis().hgetall(key)
+                if not raw:
+                    continue
+                job = json.loads(raw.pop("meta"))
+                values = {k[2:]: json.loads(v) for k, v in raw.items()}
+                job["rows"] = {rid: values[rid] for rid in job["order"]}
+                self.jobs[job["id"]] = job
+                self.summaries[job["id"]] = self.view(job)
+                if job["ended"]:
+                    continue
+                changed = [dict(r, state="unknown", detail="پنل دوباره راه‌اندازی شد؛ نتیجه تأیید نشد.")
+                           for r in job["rows"].values() if r["state"] == "run" or job.get("observed") and r["state"] == "wait"]
+                ended = time.time() if job.get("observed") else 0
+                if job.get("attention") and not changed:
+                    changed = [_operation_row("selection", "انتخاب تونل‌ها", "unknown", "برای ادامه، مقصد را دوباره بررسی کنید.")]
+                order = list(dict.fromkeys([*job["order"], *(r["id"] for r in changed)]))
+                self.commit(job, changed, ended=ended, order=order, attention=False,
+                            controls=[] if job.get("observed") or job.get("stopped") else ["stop"])
+            self.pending = dict(sorted(self.pending.items(), key=lambda item: self.jobs[item[0]]["created"]))
+        self.ready = True
+        self.workers = [threading.Thread(target=self.worker, daemon=True) for _ in range(OPERATION_SLOTS)]
+        for worker in self.workers:
+            worker.start()
+
+    def submit(self, d):
+        scope, action = d.get("scope"), d.get("action")
+        ids, jid = d.get("ids"), d.get("id")
+        if not isinstance(scope, str) or not isinstance(action, str) or action not in _OPERATION_ACTIONS.get(scope, ()):
+            raise Bad("bad_action", "عملیات انتخاب‌شده معتبر نیست.")
+        if (not isinstance(ids, list) or not 1 <= len(ids) <= 4096 or
+                not all(isinstance(i, str) and 0 < len(i) <= 128 for i in ids) or len(set(ids)) != len(ids)
+                or not isinstance(jid, str) or not re.fullmatch("[0-9a-f]{32}", jid)):
+            raise Bad("bad_selection", "شناسهٔ عملیات یا فهرست موارد انتخاب‌شده معتبر نیست.")
+        revision = d.get("revision") if scope == "directional" else ""
+        with self.cv:
+            existing = self.jobs.get(jid)
+            if existing:
+                if (existing["scope"], existing["action"], existing["order"], existing.get("revision")) != (scope, action, ids, revision):
+                    raise Bad("task_conflict", "این شناسه برای عملیات دیگری ثبت شده است.")
+                return self.view(existing)
+            rows = []
+            for rid in ids:
+                rec, keys = _operation_target(scope, rid)
+                if scope == "directional" and revision != rec["revision"]:
+                    raise Bad("direction_stale", "مسیر تغییر کرده است. فهرست را تازه کنید.")
+                rows.append(dict(id=rid, name=rec.get("name") or rid, state="wait", detail="", resources=keys,
+                                 revision=revision))
+            job = dict(id=jid, scope=scope, action=action, order=list(ids), revision=revision, created=time.time(),
+                       ended=0, rows={}, stopped=False, controls=["stop"], bulk=d.get("bulk") is True)
+            return self.view(self.commit(job, rows))
+
+    def available(self, jid, keys):
+        held = {key for group in self.leases.values() for occupied in group for key in occupied}
+        return ((jid in self.leases or len(self.leases) < OPERATION_JOBS)
+                and len(held) + min(len(keys), OPERATION_SLOTS) <= OPERATION_SLOTS and held.isdisjoint(keys))
+
+    def acquire(self, jid, keys):
+        self.leases.setdefault(jid, []).append(keys)
+
+    def release(self, jid, keys):
+        with self.cv:
+            group = self.leases[jid]
+            group.remove(keys)
+            if not group:
+                del self.leases[jid]
+            self.cv.notify_all()
+
+    @contextlib.contextmanager
+    def slot(self, jid, keys):
+        keys = frozenset(keys) or frozenset([jid])
+        with self.cv:
+            self.cv.wait_for(lambda: self.available(jid, keys))
+            self.acquire(jid, keys)
+        try:
+            yield
+        finally:
+            self.release(jid, keys)
+
+    def claim(self):
+        for jid in self.pending:
+            job = self.jobs[jid]
+            if jid in self.leases and job["action"] != "ping":
+                continue
+            for rid in self.pending[jid]:
+                row = job["rows"][rid]
+                keys = frozenset(row["resources"])
+                if self.available(jid, keys):
+                    self.commit(job, [dict(row, state="run")])
+                    self.acquire(jid, keys)
+                    self.pending[jid] = self.pending.pop(jid)
+                    return job, row, keys
+        return None
+
+    def worker(self):
+        while True:
+            try:
+                with self.cv:
+                    if self.closed:
+                        return
+                    work = self.claim()
+                    if not work:
+                        self.cv.wait()
+                        continue
+            except Exception:
+                log_internal("operations dispatch")
+                time.sleep(1)
+                continue
+            job, row, keys = work
+            try:
+                state, detail, result = _operation_execute(job, row)
+            except Exception as exc:
+                state, detail, result = "fail", _why(exc), {}
+            while True:
+                try:
+                    with self.cv:
+                        self.commit(self.jobs[job["id"]], [dict(row, state=state, detail=str(detail)[:700], result=result, finished=time.time())])
+                    break
+                except Exception:
+                    log_internal("operations result")
+                    time.sleep(1)
+            self.release(job["id"], keys)
+
+    def observe(self, jid, scope, action, rows, done, controls=(), **extra):
+        with self.cv:
+            job = self.jobs.get(jid)
+            if job is None:
+                job = dict(id=jid, scope=scope, action=action, created=time.time(), ended=0, rows={}, observed=True)
+            order = [r["id"] for r in rows]
+            fields = dict(order=order, controls=list(controls) if not done else [], ended=(job["ended"] or time.time()) if done else 0, **extra)
+            changes = [r for r in rows if r != job["rows"].get(r["id"])]
+            if changes or any(job.get(k) != v for k, v in fields.items()):
+                self.commit(job, changes, **fields)
+
+    def view(self, job, details=False, counts=None):
+        if counts is None:
+            counts = dict.fromkeys(_OPERATION_STATES, 0)
+            for row in job["rows"].values():
+                counts[row["state"]] += 1
+        current = next((r["name"] for r in job["rows"].values() if r["state"] == "run"), "") if counts["run"] else ""
+        state = "done" if job["ended"] else "run" if counts["run"] or (not counts["wait"] and job.get("observed")) else "wait"
+        if job.get("attention") and not job["ended"]:
+            state = "wait"
+        elif not job["ended"] and not job.get("observed") and any(counts[k] for k in _OPERATION_FINISHED):
+            state = "run"
+        out = {k: v for k, v in job.items() if k not in ("rows", "order", "observed")}
+        out.update(state=state, counts=counts, current=current, total=len(job["rows"]))
+        if job["ended"] or not job.get("observed") and not counts["wait"]:
+            out["controls"] = []
+        if details:
+            out["rows"] = [{k: v for k, v in r.items() if k not in ("resources",)} for r in job["rows"].values()]
+        return out
+
+    def read(self, d):
+        with self.cv:
+            if time.time() >= self.expiry:
+                cutoff = time.time() - OPERATION_HISTORY
+                for k in [k for k, j in self.jobs.items() if j["ended"] and j["ended"] <= cutoff]:
+                    del self.jobs[k], self.summaries[k]
+                    self.generation += 1
+                self.expiry = time.time() + 60
+            if d.get("id"):
+                job = self.jobs.get(str(d["id"]))
+                if not job:
+                    raise _no_job()
+                return {"ok": True, "job": self.view(job, True)}
+            version = _BOOT_ID + ":" + str(self.generation)
+            if d.get("since") == version:
+                return {"ok": True, "version": version}
+            if self.catalog.get("version") == version:
+                return self.catalog
+            jobs = sorted(self.summaries.values(), key=lambda j: -j["created"])
+            latest, tuning = {}, {}
+            for summary in jobs:
+                job = self.jobs[summary["id"]]
+                if job["action"] in ("apply", "revert"):
+                    group = tuning
+                elif job["action"] in ("ping", "speed"):
+                    group = latest.setdefault(job["scope"], {})
+                else:
+                    continue
+                for rid, row in job["rows"].items():
+                    if rid not in group:
+                        group[rid] = {k: row[k] for k in ("state", "detail", "revision", "result") if k in row}
+                        group[rid].update(action=job["action"], time=row.get("finished", job["created"]))
+            self.catalog = {"ok": True, "jobs": jobs, "latest": latest, "tuning": tuning, "version": version}
+            return self.catalog
+
+    def control(self, d):
+        with self.cv:
+            job = self.jobs.get(str(d.get("id") or ""))
+            if not job or job["ended"]:
+                raise _no_job()
+            command = d.get("command")
+            if command not in job["controls"]:
+                raise Bad("invalid_action", "این کار در مرحلهٔ فعلی در دسترس نیست.")
+            if not job.get("observed"):
+                rows = [dict(r, state="skip") for r in job["rows"].values() if r["state"] == "wait"]
+                self.commit(job, rows, stopped=True, controls=[])
+                return {"ok": True}
+        return _operation_control(job, command)
+
+
+_operations = Operations()
+
+
+def api_operation_start(d):
+    return {"ok": True, "job": _operations.submit(d)}
+
+
+def _operation_row(rid, name, state, detail="", pct=0):
+    return dict(id=str(rid), name=str(name), state=state, detail=str(detail or "")[:700], pct=pct)
+
+
+def _operation_control(job, command):
+    handle = job["handle"]
+    if job["action"] in ("updateAgent", "updateCore"):
+        if command in ("pause", "resume"):
+            return api_push_pause({"job": handle, "paused": command == "pause"})
+        return api_push_cancel({"job": handle})
+    if job["action"] == "transfer":
+        with _install_lock:
+            session = _install_jobs.get(handle)
+            if not session or not session["done"] or not session["ok"] or session.get("submission"):
+                raise Bad("transfer_started", "وضعیت انتقال تغییر کرده است. جزئیات را دوباره ببینید.")
+            session.update(selection_cancelled=True, transfer_done=True)
+        _operation_sample(job["id"])
+        return {"ok": True}
+    if job["action"] == "installBatch":
+        return api_install_batch_stop({"batch": handle})
+    if job["action"] == "stage":
+        return api_core_stage_cancel({"job": handle})
+    return api_act_cancel({"act": handle, "operation": job["id"]})
+
+
+def _install_operation(jid, name, source):
+    def read():
+        with _install_lock:
+            j = _install_jobs.get(jid)
+            if not j:
+                return None
+            submitted = j.get("submission")
+            if submitted:
+                events = dict(j["events"])
+                names = {r["id"]: r["name"] for r in j["transfer"]["sourceTunnels"]}
+                rows = []
+                for rid in submitted[0]:
+                    item = events.get(rid, {})
+                    state = {"done": "ok", "fail": "fail", "unknown": "unknown", "run": "run"}.get(item.get("state"), "wait")
+                    note = {"done": "نسخهٔ مبدأ پاک شد.", "kept": "نسخهٔ مبدأ حفظ شد.",
+                            "changed": "نسخهٔ مبدأ تغییر کرده و حفظ شد.", "lost": "پاک‌سازی مبدأ را بررسی کنید."}.get(item.get("detail"), item.get("detail", ""))
+                    rows.append(_operation_row(rid, names[rid], state, note))
+                return rows, j["transfer_done"], (), {"transferStarted": True, "attention": False, "source": source, "target": name}
+            cancelled = j.get("selection_cancelled")
+            awaiting = bool(source and j["done"] and j["ok"] and not cancelled and
+                            any(not r["blocked"] for r in j["transfer"]["sourceTunnels"]))
+            rows = [_operation_row(s["key"], s["label"], {"err": "fail", "warn": "ok"}.get(s["state"], s["state"]),
+                                   s["detail"]) for s in j["steps"]]
+            if j["done"] and not j["ok"]:
+                rows = [dict(r, state="skip") if r["state"] == "wait" else r for r in rows]
+            if cancelled:
+                rows.append(_operation_row("selection", "انتخاب تونل‌ها", "skip", "انتقال پیش از انتخاب تونل‌ها متوقف شد."))
+            return rows, j["done"] and not awaiting, ("stop",) if awaiting else (), dict(attention=awaiting, source=source, target=name)
+    return read
+
+
+def _batch_operation(b):
+    def read():
+        with _install_lock:
+            rows = []
+            for i, r in enumerate(b["rows"]):
+                v = _batch_row(r)
+                state = {"stop": "skip", "err": "fail", "warn": "ok"}.get(v["state"], v["state"])
+                rows.append(_operation_row(i, r["name"], state, v["detail"] or v["step"], int(100 * v["at"] / v["of"])))
+            return rows, _batch_done(b), () if b["stopped"] else ("stop",), {}
+    return read
+
+
+def _push_operation(jid):
+    def read():
+        v = api_push_status({"job": jid})
+        rows = []
+        for rid in v["order"]:
+            r = v["nodes"][rid]
+            rows.append(_operation_row(rid, r["name"], {"err": "fail", "same": "ok"}.get(r["state"], r["state"]),
+                                       r["detail"], r["pct"]))
+        controls = () if v["cancel"] else ("stop", "resume" if v["paused"] else "pause")
+        return rows, v["done"], controls, {"paused": v["paused"]}
+    return read
+
+
+def _stage_operation(job):
+    def read():
+        v = _stage_job_view(job)
+        state = "skip" if v.get("code") == "cancelled" else "fail" if v.get("error") else "ok" if v["done"] else "run" if v["started"] else "wait"
+        return [_operation_row("panel", v["version"], state, v.get("error"), v["pct"])], v["done"], ("stop",), {}
+    return read
+
+
+def _act_operation(h):
+    def read():
+        with _act_lock:
+            state = "wait" if h["waiting"] else {"done": "ok", "cancel": "skip"}.get(h["state"], h["state"])
+            row = _operation_row(h["key"], h.get("name") or h["target"], state,
+                                 h.get("error") or h.get("step") or h.get("note"), h["pct"])
+            return [row], state in _OPERATION_FINISHED, ("stop",) if h["can"] and not h["cancel"] else (), {}
+    return read
+
+
+def _route_operation(rid, revision):
+    def read():
+        _, routes, _, views = _direction_index()
+        route = routes.get(rid)
+        if not route or route["revision"] != revision:
+            return [_operation_row(rid, "مسیر", "skip", "نسخهٔ جدیدتری از مسیر ثبت شد.")], True, (), {}
+        plans, error = views[rid]
+        if error:
+            return [_operation_row(rid, route["name"], "fail", error)], True, (), {}
+        rows = []
+        for nid, plan in plans.items():
+            r = _direction_step(rid, nid, plan, route.get("paused"))
+            state = {"pending": "wait", "offline": "wait", "sending": "run", "applied": "ok"}.get(r["state"], "fail")
+            rows.append(_operation_row(nid, (get_node(nid) or {}).get("name", nid), state,
+                                       r["detail"] or ("نود در دسترس نیست" if r["state"] == "offline" else "")))
+        return rows, bool(rows) and all(r["state"] in _OPERATION_FINISHED for r in rows), (), {"target": route["name"]}
+    return read
+
+
+_operation_watchers = {}
+_operation_watch_lock = threading.RLock()
+
+
+def _operation_sample(jid):
+    with _operation_watch_lock:
+        watch = _operation_watchers.get(jid)
+        if not watch:
+            return
+        scope, action, handle, read = watch
+        snapshot = read()
+        if snapshot is None:
+            snapshot = ([_operation_row(handle, "عملیات", "unknown", "گزارش نهایی در دسترس نیست.")], True, (), {})
+        rows, done, controls, extra = snapshot
+        _operations.observe(jid, scope, action, rows, done, controls, handle=handle, **extra)
+        if done:
+            _operation_watchers.pop(jid, None)
+
+
+def _operation_watch(jid, scope, action, handle, read):
+    if not _operations.ready:
+        return
+    with _operation_watch_lock:
+        _operation_watchers[jid] = (scope, action, handle, read)
+    try:
+        _operation_sample(jid)
+    except Exception:
+        log_internal("operations snapshot")
+
+
+def _operation_monitor():
+    while True:
+        with _operation_watch_lock:
+            ids = list(_operation_watchers)
+        for jid in ids:
+            try:
+                _operation_sample(jid)
+            except Exception:
+                log_internal("operations monitor")
+        time.sleep(1)
 
 
 UI_TYPES = {
@@ -13694,6 +14299,7 @@ API = {
     "peer-status": api_peer_status, "peer-retest-now": api_peer_retest_now, "peer-select": api_peer_select,
     "link-view": api_link_view, "traffic-reset": api_traffic_reset,
     "events": api_events, "events-clear": api_events_clear,
+    "operations": _operations.read, "operation-start": api_operation_start, "operation-control": _operations.control,
     "acts": api_acts, "act-cancel": api_act_cancel,
     "portfw": api_portfw, "portfw-list": api_portfw_list, "portfw-edit": api_portfw_edit,
     "portfw-next": api_portfw_next, "portfw-del": api_portfw_del, "portfw-toggle": api_portfw_toggle,
@@ -13709,7 +14315,7 @@ API = {
     "cdn-check": api_cdn_check, "cdn-notes": api_cdn_notes, "cdn-ports": api_cdn_ports, "cdn-make": api_cdn_make, "cdn-drop": api_cdn_drop, "cdn-sync": api_cdn_sync,
     "cdn-edge": api_cdn_edge,
 }
-MUTATIONS = {"directional-action", "directional-speed", "directional-check", "directional-set", "transfer-prepare", "transfer-run", "proxy-add", "proxy-edit", "proxy-del", "proxy-test", "push-cancel", "push-pause", "node-add", "node-install", "node-install-batch", "install-batch-stop", "install-batch-retry", "install-forget-key", "node-edit", "node-del", "node-toggle", "node-kernel-tune", "node-adopt-ip", "create-tunnel", "edit-link", "rebuild-link", "restart-link",
+MUTATIONS = {"operation-start", "operation-control", "directional-action", "directional-speed", "directional-check", "directional-set", "transfer-prepare", "transfer-run", "proxy-add", "proxy-edit", "proxy-del", "proxy-test", "push-cancel", "push-pause", "node-add", "node-install", "node-install-batch", "install-batch-stop", "install-batch-retry", "install-forget-key", "node-edit", "node-del", "node-toggle", "node-kernel-tune", "node-adopt-ip", "create-tunnel", "edit-link", "rebuild-link", "restart-link",
              "link-speed", "check-link", "node-test", "node-ips", "link-rebuild-info",
              "delete-link", "link-toggle", "stray-del", "edge-status", "pool-retest-now", "pool-select",
              "peer-status", "peer-retest-now", "peer-select",
@@ -13720,7 +14326,7 @@ MUTATIONS = {"directional-action", "directional-speed", "directional-check", "di
              "reorder", "link-tag",
              "act-cancel", "api-token-new", "backup", "backup-restore", "sign-key-rotate",
              "cdn-key", "cdn-set", "cdn-test", "cdn-check", "cdn-notes", "cdn-ports", "cdn-make", "cdn-drop", "cdn-sync", "cdn-edge"}
-TOKEN_DENY = {"transfer-prepare", "transfer-run", "settings-set", "api-token-new", "backup", "backup-restore", "sign-key-rotate",
+TOKEN_DENY = {"operations", "operation-start", "operation-control", "transfer-prepare", "transfer-run", "settings-set", "api-token-new", "backup", "backup-restore", "sign-key-rotate",
               "cdn", "cdn-key", "cdn-set", "cdn-test", "cdn-zones", "cdn-check", "cdn-notes", "cdn-ports", "cdn-make", "cdn-drop", "cdn-sync", "cdn-edge"}
 API_MSG = {
     "unauthorized": ("وارد نشده‌اید", 401, "unauthorized"),
@@ -14777,6 +15383,8 @@ def serve():
         print(f"warning: could not init signing key (openssl missing?): {e}")
     _store_health()
     threading.Thread(target=_ev_writer_loop, daemon=True).start()
+    _operations.boot()
+    threading.Thread(target=_operation_monitor, daemon=True).start()
     threading.Thread(target=poller_loop, daemon=True).start()
     threading.Thread(target=traffic_persist_loop, daemon=True).start()
     threading.Thread(target=reconcile_loop, daemon=True).start()

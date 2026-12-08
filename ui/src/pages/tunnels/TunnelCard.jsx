@@ -40,7 +40,7 @@ function SideBox({ link, side }) {
   )
 }
 
-function TunnelCard({ link, act, onEdit, onReload, onTag, register, sel }) {
+function TunnelCard({ link, act, onEdit, onReload, onTag, sel }) {
   const [open, setOpen] = useState(() => isCardOpen(link.id))
   const [message, setMessage] = useState(null)
   const [picking, setPicking] = useState(false)
@@ -54,14 +54,13 @@ function TunnelCard({ link, act, onEdit, onReload, onTag, register, sel }) {
   const [busyAct, withBusy] = useActionBusy()
   const [toggleBusy, withToggle] = useActionBusy()
 
-  const { check, speed, flip, toggle, resetTraffic, rebuild } = useCardActions({
+  const { diagnosticMessage, checking, check, speed, flip, toggle, resetTraffic, rebuild } = useCardActions({
     link,
     onReload,
     setMessage,
     withBusy,
     withToggle,
     setPickingRebuild,
-    register,
   })
 
   const remove = async () => {
@@ -160,8 +159,8 @@ function TunnelCard({ link, act, onEdit, onReload, onTag, register, sel }) {
           <ActionRow act={act} />
 
           <div className="nact iconly">
-            <ActBtn cls="ok" icon="probe" title={T('tip_ping')} busy={busyAct === 'ping'} locked={!!busyAct} onClick={check} />
-            <ActBtn cls="info" icon="gauge" title={T('tip_speed')} busy={busyAct === 'speed'} locked={!!busyAct} onClick={speed} />
+            <ActBtn cls="ok" icon="probe" title={T('tip_ping')} busy={busyAct === 'ping' || checking === 'ping'} locked={!!busyAct || !!checking} onClick={check} />
+            <ActBtn cls="info" icon="gauge" title={T('tip_speed')} busy={busyAct === 'speed' || checking === 'speed'} locked={!!busyAct || !!checking} onClick={speed} />
             <ActBtn
               cls="info"
               icon="flip"
@@ -176,7 +175,7 @@ function TunnelCard({ link, act, onEdit, onReload, onTag, register, sel }) {
             <ActBtn cls="danger" icon="trash" title={T('tip_delete')} busy={busyAct === 'del'} locked={!!busyAct} onClick={remove} />
           </div>
 
-          <CardResult message={message} />
+          <CardResult message={message || diagnosticMessage} />
         </CardBody>
       </div>
 

@@ -2,6 +2,10 @@
 
 import mimetypes
 import os
+import sys
+import threading
+from unittest.mock import patch
+from urllib.parse import parse_qs
 import runpy
 import unittest
 from pathlib import Path
@@ -11,6 +15,8 @@ from playwright.sync_api import expect, sync_playwright
 
 
 UI = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(UI.parent))
+from test_operations import OperationHarness, p
 DIST = Path(os.environ.get("TNL_TEST_DIST", UI / "dist"))
 ORIGIN = "http://panel.test/"
 
@@ -30,6 +36,7 @@ class ResponsivePanel(unittest.TestCase):
             "summary": {"nodes_total": len(nodes), "ev_seq": "0-0", "ui_interval": 30},
             "readiness": {"ok": True},
             "acts": {"acts": []},
+            "operations": {"ok": True, "jobs": [], "latest": {}, "version": "0"},
             "nodes": {"nodes": nodes, "uptime_window": 24},
             "node-names": {"nodes": [
                 {**node, "name": "long-datacenter-" + "q" * 36 + node["id"], "online": True}
@@ -87,6 +94,36 @@ class ResponsivePanel(unittest.TestCase):
         }""", arg=button.element_handle()).json_value()
         self.page.mouse.click(point["x"], point["y"])
 
+    def task_engine(self, *, route=None, link=None, nodes=None, lost_reply=None):
+        h = OperationHarness(nodes or self.data["nodes"]["nodes"])
+        self.addCleanup(h.close)
+        if link:
+            h.stack.enter_context(patch.object(p._LINKS, "snap", p._Snap([{"a_node": "1", "b_node": "2", **link}])))
+        if route:
+            target = p._operation_target
+            def resolve(scope, rid):
+                if scope != "directional":
+                    return target(scope, rid)
+                record = route()
+                self.assertEqual(record["id"], rid)
+                return record, [record["ingress"]]
+            h.stack.enter_context(patch.object(p, "_operation_target", resolve))
+        def serve(req):
+            path = urlsplit(req.request.url)
+            args = req.request.post_data_json if req.request.method == "POST" else {k: v[0] for k, v in parse_qs(path.query).items()}
+            try:
+                fn = {"operations": h.ops.read, "operation-start": p.api_operation_start, "operation-control": h.ops.control}[path.path.split("/")[-1]]
+                result = fn(args)
+                if lost_reply is not None and path.path.endswith("/operation-start"):
+                    lost_reply.append(args["id"])
+                    if len(lost_reply) == 1:
+                        req.abort()
+                        return
+                req.fulfill(json=result)
+            except p.Bad as e:
+                req.fulfill(status=400, json={"error": str(e)})
+        self.page.route("**/api/operation*", serve)
+        return h
     def test_core_bulk_keeps_tunnel_actions_and_sends_the_tunnel_id(self):
         self.resize(390, 844)
         page = self.page
@@ -95,12 +132,12 @@ class ResponsivePanel(unittest.TestCase):
                     subnet="192.168.1.0/24", tunnel_id=1, server_side="a")
         page.route("**/api/fleet?kind=core*", lambda r: r.fulfill(json=dict(links=[link], total=1)))
         posted = []
-        def reset(route):
-            posted.append(route.request.post_data_json)
-            route.fulfill(json={"ok": True})
-        page.route("**/api/traffic-reset", reset)
+        h = self.task_engine(link=link)
+        def reset(body):
+            posted.append(body)
+            return {"ok": True}
+        h.stack.enter_context(patch.object(p, "api_traffic_reset", reset))
         page.locator(".tabbar button").nth(2).click()
-        page.locator(".lseg button").nth(1).click()
         expect(page.locator(".lpane:not([inert]) [data-rid=raw1]")).to_be_visible()
         page.locator(".lpane:not([inert]) .bulkbtn").click()
         page.locator(".bulkbar .all").click()
@@ -122,8 +159,15 @@ class ResponsivePanel(unittest.TestCase):
             rows = nodes[2:4] if query == "sample" else nodes
             route.fulfill(json=dict(nodes=rows, uptime_window=24))
         page.route("**/api/nodes?*", listing)
+        release = threading.Event()
         pending = []
-        page.route("**/api/traffic-reset", lambda route: pending.append(route))
+        h = self.task_engine()
+        def reset(body):
+            pending.append(body)
+            release.wait(25)
+            return {"ok": True}
+        h.stack.enter_context(patch.object(p, "api_traffic_reset", reset))
+        self.addCleanup(release.set)
         page.locator(".tabbar button").nth(1).click()
         page.locator(".bulkbtn:visible").click()
         bar = page.locator(".bulkbar:not(.leaving)")
@@ -136,14 +180,79 @@ class ResponsivePanel(unittest.TestCase):
         expect(menu.locator(".bss")).not_to_contain_text("node-1")
         menu.get_by_role("button", name="ریست ترافیک").click()
         page.get_by_role("alertdialog").locator("button.primary").click()
-        stop = page.locator(".bulkrun:visible").get_by_role("button", name="توقف")
-        expect(stop).to_be_visible()
-        stop.click()
-        self.assertEqual(len(pending), 1)
-        self.assertEqual(pending[0].request.post_data_json, {"node": "3"})
-        pending[0].fulfill(json={"ok": True})
-        expect(page.locator(".toasts")).to_contain_text("1 لغو شد")
-        self.assertEqual(len(pending), 1)
+        expect(page.locator(".bulkrun:visible")).to_contain_text("جزئیات")
+        page.reload()
+        page.locator(".bulkrun:visible").click()
+        expect(page.get_by_role("heading", name="ریست ترافیک")).to_be_visible()
+        page.get_by_role("button", name="توقف عملیات", exact=True).click()
+        page.get_by_role("alertdialog").locator("button.primary").click()
+        expect(page.locator(".op-rows")).to_contain_text("اجرا نشد")
+        release.set()
+        expect(page.locator(".op-counts")).to_contain_text("۱ موفق")
+        self.assertEqual(pending, [{"node": "3"}])
+
+    def test_kernel_batch_survives_reload_and_restores_its_details_and_results(self):
+        page = self.page
+        self.resize(390, 844)
+        template = self.data["nodes"]["nodes"][0]
+        nodes = [dict(template, id=str(i), name=f"node-{i:02}", host=f"192.0.2.{i}") for i in range(1, 89)]
+        receipts = []
+        h = self.task_engine(nodes=nodes, lost_reply=receipts)
+        page.route("**/api/nodes?*", lambda r: r.fulfill(json={"nodes": nodes, "uptime_window": 24}))
+        release = threading.Event()
+        seen = []
+        def kernel(d):
+            seen.append(d["id"])
+            if len(seen) == 5:
+                release.wait(50)
+            return dict(ok=True, active=True, overridden=[])
+        h.stack.enter_context(patch.object(p, "api_node_kernel_tune", kernel))
+        self.addCleanup(release.set)
+        page.locator(".tabbar button").nth(1).click()
+        page.locator(".bulkbtn:visible").click()
+        page.locator(".bulkbar .all").click()
+        page.locator(".bulkbar .go").click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("button", name="تیونینگ کرنل", exact=True).click()
+        dialog.get_by_role("button", name="فعال‌کردن تیونینگ").click()
+        page.get_by_role("alertdialog").locator("button.primary").click()
+        h.until(lambda: len(seen) == 5)
+        expect(page.locator(".bulkbar:not(.leaving)")).to_have_count(0)
+        self.assertEqual(len(receipts), 2)
+        page.reload()
+        expect(page.locator(".bulkrun:visible")).to_contain_text("جزئیات")
+        page.locator(".op-shortcut:visible").click()
+        card = page.locator(".op-link")
+        expect(card).to_contain_text("اعمال تیونینگ کرنل")
+        expect(card).to_contain_text("۴ از ۸۸")
+        if folder := os.environ.get("TNL_OP_SHOTS"):
+            page.screenshot(path=str(Path(folder) / "implemented-list.png"), animations="disabled")
+        card.click()
+        expect(page.locator(".op-counts")).to_contain_text("۸۳ در صف")
+        page.reload()
+        expect(page.locator(".op-counts")).to_contain_text("۴ موفق")
+        if folder:
+            page.screenshot(path=str(Path(folder) / "implemented-detail.png"), animations="disabled")
+        for width in (320, 390, 1280):
+            self.resize(width, 844)
+            expect(page.locator(".op-search")).to_be_visible()
+            self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+        page.get_by_role("searchbox", name="جستجوی نام").fill("node-05")
+        page.get_by_label("فیلتر وضعیت").click()
+        page.get_by_role("radio", name="در حال اجرا", exact=True).click()
+        expect(page.locator(".op-rows li")).to_have_count(1)
+        page.get_by_role("button", name="توقف عملیات", exact=True).click()
+        page.get_by_role("alertdialog").locator("button.primary").click()
+        expect(page.locator(".op-counts")).to_contain_text("۸۳ اجرا نشد")
+        release.set()
+        expect(page.locator(".op-counts")).to_contain_text("۵ موفق")
+        page.reload()
+        expect(page.locator(".op-counts")).to_contain_text("۸۳ اجرا نشد")
+        self.assertEqual(seen, ["1", "2", "3", "4", "5"])
+        self.assertEqual(*receipts)
+        self.assertEqual(len(h.ops.read({})["jobs"]), 1)
+        page.get_by_role("button", name="همهٔ عملیات").click()
+        expect(page.locator(".op-tabs button[aria-pressed=true]")).to_contain_text("پایان‌یافته")
 
     def test_node_bulk_actions_use_selected_nodes_and_report_failures(self):
         self.resize(390, 844)
@@ -152,26 +261,24 @@ class ResponsivePanel(unittest.TestCase):
         requests = []
         page.route("**/api/nodes?*", lambda r: r.fulfill(json=dict(nodes=nodes, uptime_window=24)))
 
-        def run(route):
-            path = urlsplit(route.request.url).path.split("/")[-1]
-            body = route.request.post_data_json
+        h = self.task_engine()
+        def record(path, body):
             requests.append((path, body))
             if path == "node-test":
                 ok = body["id"] == "1"
-                route.fulfill(json=dict(ok=ok, info=dict(hostname="alpha", rtt_ms=31, error="timeout")))
-            elif path == "node-kernel-tune":
+                return dict(ok=ok, info=dict(hostname="alpha", rtt_ms=31), error="" if ok else "timeout")
+            if path == "node-kernel-tune":
                 applying = body["action"] == "apply"
                 overrides = [{"key": "net.core.rmem_max"}] if applying and body["id"] == "1" else []
-                route.fulfill(json=dict(ok=True, active=applying, overridden=overrides))
-            elif path == "node-del" and body["id"] == "1":
-                route.fulfill(json=dict(ok=False, offer="cdn_skip", error="خطای پاک‌سازی"))
-            else:
-                if path == "node-del":
-                    nodes[:] = [n for n in nodes if n["id"] != body["id"]]
-                route.fulfill(json=dict(ok=True))
-
-        for path in ("node-test", "traffic-reset", "node-kernel-tune", "node-del"):
-            page.route("**/api/" + path, run)
+                return dict(ok=True, active=applying, overridden=overrides)
+            if path == "node-del":
+                if body["id"] == "1":
+                    return dict(ok=False, error="خطای پاک‌سازی")
+                nodes[:] = [n for n in nodes if n["id"] != body["id"]]
+            return dict(ok=True)
+        for endpoint, fn in (("node-test", "api_node_test"), ("node-kernel-tune", "api_node_kernel_tune"),
+                             ("node-del", "api_node_del"), ("traffic-reset", "api_traffic_reset")):
+            h.stack.enter_context(patch.object(p, fn, lambda d, key=endpoint: record(key, d)))
 
         page.locator(".tabbar button").nth(1).click()
         cards = page.locator(".node.acc")
@@ -200,7 +307,7 @@ class ResponsivePanel(unittest.TestCase):
         expect(page.locator(".toasts")).to_contain_text("1 از 2 وصل")
         self.assertCountEqual(requests, [("node-test", {"id": i}) for i in ("1", "3")])
         cards.nth(0).locator(".chead").click()
-        expect(cards.nth(0)).to_contain_text("31ms")
+        expect(cards.nth(0)).to_contain_text("31 میلی‌ثانیه")
 
         for key, title, action, yes in (
             ("traffic-reset", "ریست ترافیک", None, "صفر کردن شمارنده‌ها"),
@@ -225,13 +332,15 @@ class ResponsivePanel(unittest.TestCase):
             confirm.get_by_role("button", name=yes, exact=True).click()
             expect(start).to_be_visible()
             bodies = [{"node": i} if key == "traffic-reset" else {"id": i, "action": action}
-                      if action else {"id": i, "force": False} for i in ("1", "3")]
+                      if action else {"id": i} for i in ("1", "3")]
+            h.until(lambda: len(requests) == 2)
             self.assertEqual(requests, [(key, body) for body in bodies])
             if action == "apply":
                 expect(page.locator(".toasts")).to_contain_text("1 خطا")
         expect(cards).to_have_count(5)
         expect(cards.nth(0)).to_contain_text("node-1")
-        expect(page.locator(".toasts")).to_contain_text("خطای پاک‌سازی")
+        latest = next(j for j in h.ops.read({})["jobs"] if j["action"] == "deleteNode")
+        self.assertIn("خطای پاک‌سازی", h.detail(latest["id"])["rows"][0]["detail"])
         self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
 
     def test_directional_carrier_ip_and_transit_are_submitted_from_the_form(self):
@@ -295,9 +404,9 @@ class ResponsivePanel(unittest.TestCase):
         search.fill("")
         if card.locator(".chead").get_attribute("aria-expanded") == "false":
             card.locator(".chead").click()
-        self.page.route("**/api/directional-check", lambda r: r.fulfill(json=dict(ok=True, sent=5, received=4, rtt_ms=72)))
-        self.page.route("**/api/directional-speed", lambda r: r.fulfill(json=dict(ok=True, up_mbit=21, down_mbit=42,
-                                                                                 secs=5, up_streams=2, down_streams=3)))
+        h = self.task_engine(route=lambda: rows[0])
+        h.stack.enter_context(patch.object(p, "_direction_test", lambda d, speed: dict(ok=True, up_mbit=21, down_mbit=42,
+            secs=5, up_streams=2, down_streams=3) if speed else dict(ok=True, sent=5, received=4, rtt_ms=72)))
         self.click_route_action(card, "تست اتصال (پینگ)")
         expect(card.get_by_role("status").filter(has_text="بی‌پاسخ 20٪")).to_be_visible()
         self.click_route_action(card, "تست سرعت مسیر")
@@ -473,12 +582,17 @@ class ResponsivePanel(unittest.TestCase):
         def confirm(name):
             card.get_by_role("button", name=name).click()
             self.page.get_by_role("alertdialog").get_by_role("button", name=name).click()
-        pending = []
-        self.page.route("**/api/directional-check", lambda request: pending.append(request))
+        release = threading.Event()
+        h = self.task_engine(route=lambda: row)
+        def check(d, speed):
+            release.wait(20)
+            return dict(ok=True, sent=20, received=0, rtt_ms=None)
+        h.stack.enter_context(patch.object(p, "_direction_test", check))
+        self.addCleanup(release.set)
         self.click_route_action(card, "تست اتصال (پینگ)")
         expect(card.get_by_role("status")).to_contain_text("در حال بررسی اتصال")
         expect(card.get_by_role("button", name="تست سرعت مسیر")).to_be_disabled()
-        pending.pop().fulfill(json=dict(ok=True, sent=20, received=0, rtt_ms=None))
+        release.set()
         failure = card.get_by_role("alert")
         expect(failure.locator(".chh")).to_have_text("مشکل در اتصال")
         expect(failure).to_contain_text("بی‌پاسخ 100٪")
@@ -701,11 +815,11 @@ class ResponsivePanel(unittest.TestCase):
                 core.screenshot(path=str(Path(folder) / f"parity-core-{width}.png"))
         self.resize(390, 950)
         sample = dict(ok=True, secs=5, up_streams=2, down_streams=3, up_mbit=21, down_mbit=42)
-        self.page.route("**/api/link-speed", lambda r: r.fulfill(json=sample))
-        self.page.route("**/api/directional-speed", lambda r: r.fulfill(json=sample))
-        self.page.route("**/api/check-link", lambda r: r.fulfill(json=dict(ok=True, a_online=True, b_online=True,
-                                                                          a_health=link["a_health"], b_health=link["b_health"])))
-        self.page.route("**/api/directional-check", lambda r: r.fulfill(json=dict(ok=True, sent=20, received=20, rtt_ms=78.2)))
+        h = self.task_engine(route=lambda: row, link=link)
+        h.stack.enter_context(patch.object(p, "api_link_speed", lambda d: sample))
+        h.stack.enter_context(patch.object(p, "api_check_link", lambda d: dict(ok=True, a_online=True, b_online=True,
+                                     a_health=link["a_health"], b_health=link["b_health"])))
+        h.stack.enter_context(patch.object(p, "_direction_test", lambda d, speed: sample if speed else dict(ok=True, sent=20, received=20, rtt_ms=78.2)))
         def diagnostics(card, label):
             self.click_route_action(card, label)
             result = card.locator(".msg.ok")
@@ -1210,7 +1324,7 @@ class ResponsivePanel(unittest.TestCase):
         pulse = sky.locator("#relayDot")
         expect(sky).to_be_visible()
         expect(pulse).not_to_have_attribute("cx", pulse.get_attribute("cx"))
-        edit.click()
+        self.click_route_action(card, "ویرایش")
         editor = self.page.locator(".modal.edit")
         expect(editor).to_contain_text("core10")
         expect(sky).to_be_hidden()
@@ -1495,6 +1609,8 @@ class ResponsivePanel(unittest.TestCase):
             expect(cards).to_have_count(6 if section == "nodes" else 8)
             for width, columns in [(1280, 2), (1920, 4)]:
                 self.resize(width, 900)
+                self.page.wait_for_function("""width => Math.abs(parseFloat(getComputedStyle(document.querySelector('.main')).paddingLeft)
+                    - Math.min(26, Math.max(16, width * .016))) < .1""", arg=width)
                 for index in (0, 1):
                     with self.subTest(section=section, width=width, index=index):
                         before = self.card_boxes(cards)

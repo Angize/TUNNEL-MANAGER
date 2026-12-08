@@ -5,7 +5,10 @@ import LogsPage from './logs/LogsPage.jsx'
 import SettingsPage, { SETTINGS_KINDS } from './settings/SettingsPage.jsx'
 import './overview/overview.css'
 
+import OperationsPage from './operations/OperationsPage.jsx'
+
 const PAGES = {
+  operations: OperationsPage,
   overview: OverviewPage,
   fleet: FleetPage,
   links: LinksPage,
