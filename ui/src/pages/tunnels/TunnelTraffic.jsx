@@ -2,9 +2,9 @@ import Icon from '../../components/Icon.jsx'
 import { T } from '../../i18n/fa.js'
 import { fmtBytes, fmtRate } from '../../lib/num.js'
 
-export default function TunnelTraffic({ value, flat, label, live, unavailable = T('no_live_side') }) {
+export default function TunnelTraffic({ value, flat, label, view = value?.view_name, live, unavailable = T('no_live_side') }) {
   const hasData = value?.rx_total != null || value?.rx_bps != null
-  return <div className={'ltraf' + (flat ? ' flat' : '')} aria-label={label}>
+  return <>{view && <div className="traf-perspective">ترافیک از دید <bdi>{view}</bdi></div>}<div className={'ltraf' + (flat ? ' flat' : '')} aria-label={label}>
     {(live ?? hasData) ? <>
       <span className="din iso"><Icon name="rx" label="دریافت" /> {fmtRate(value.rx_bps)}</span>
       <span className="dout iso"><Icon name="tx" label="ارسال" /> {fmtRate(value.tx_bps)}</span>
@@ -15,5 +15,5 @@ export default function TunnelTraffic({ value, flat, label, live, unavailable = 
         <b className="dout"><Icon name="tx" label="مصرف آپلود" /> {fmtBytes(value.tx_total)}</b>
       </span> : <b className="mono">—</b>}
     </span>
-  </div>
+  </div></>
 }
