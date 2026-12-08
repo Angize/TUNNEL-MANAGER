@@ -53,7 +53,8 @@ export function nodeItemsKeeping(nodes, keep) {
 
 export function initialTunnelNodes(items, ends) {
   if (!ends) return items.length < 2 ? null : [items[0].v, items[1].v]
-  const { from, to } = ends
+  const from = ends.from
+  const to = ends.to ?? items.find(item => item.v !== from)?.v
   return from !== to && [from, to].every(id => items.some(item => item.v === id)) ? [from, to] : null
 }
 

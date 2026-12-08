@@ -132,7 +132,7 @@ export default function DirectionalPage({ active }) {
     }
   }
   function openBuilder(type) {
-    setBuilder({ type, ends: needsVia ? { from: exit, to: relay } : null })
+    setBuilder({ type, ends: needsVia ? { from: exit, to: relay } : form.ingress ? { from: form.ingress } : null })
   }
   const trackBuild = key => setBuilds(keys => [...keys, key])
   const term = query.trim().toLowerCase()
