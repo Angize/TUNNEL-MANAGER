@@ -11,7 +11,11 @@ import Gauge from './Gauge.jsx'
 import TunnelBreakdown from './TunnelBreakdown.jsx'
 import TrafficChart, { pushLive } from './TrafficChart.jsx'
 import { T, TF } from '../../i18n/fa.js'
-import { apiGet } from '../../lib/api.js'
+import { apiGet, apiPost } from '../../lib/api.js'
+import { confirmBox } from '../../lib/dialog.js'
+import { postError } from '../../lib/errors.js'
+import { toast } from '../../lib/toast.js'
+import useBusy from '../../lib/useBusy.js'
 import { scoreLevel, shareLevel, uptimeColor } from '../../lib/health.js'
 import { fmtBytes, fmtGb, num } from '../../lib/num.js'
 import usePolledData from '../../lib/usePolledData.js'
@@ -73,6 +77,17 @@ export default function OverviewPage({ onNavigate }) {
   }, [])
 
   const [summary, reload, progress, loadErr] = usePolledData(load)
+  const [resetting, guardReset] = useBusy()
+  const resetTraffic = guardReset(async () => {
+    if (!(await confirmBox(T('ov_reset_traffic_confirm'), T('reset_yes')))) return
+    const result = await apiPost('traffic-reset', { fleet: true })
+    if (!result.ok || !result.d.ok) {
+      toast(postError(result), 'err')
+      return
+    }
+    toast(T('t_reset_done'), 'ok')
+    await reload()
+  })
   const body = useRef(null)
   useRiseIn(body, !!summary)
 
@@ -188,6 +203,9 @@ export default function OverviewPage({ onNavigate }) {
                   <b>{fmtBytes(summary.fleet_tx_total)}</b>
                 </div>
               </div>
+              <button type="button" className="ghost fleet-reset" onClick={resetTraffic} disabled={resetting}>
+                <Icon name="reset" /> {T('ov_reset_traffic')}
+              </button>
             </div>
           </Section>
         </div>

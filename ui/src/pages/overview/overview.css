@@ -844,6 +844,12 @@
   margin-bottom: 0;
 }
 
+.otraf .fleet-reset {
+  margin-top: 10px;
+  min-height: 44px;
+  width: 100%;
+}
+
 .ttile {
   background: var(--card);
   box-shadow: var(--dsh);

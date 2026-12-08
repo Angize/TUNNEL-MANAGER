@@ -516,11 +516,12 @@ export const DOCS = {
   },
   'traffic-reset': {
     t: 'Reset a traffic counter',
-    d: 'Resets the volume counter of a tunnel, a node, or a port forward on that node. One of id or node is required.',
+    d: 'مقصد ریست را با شناسهٔ تونل، شناسهٔ نود، یا گزینهٔ فلیت مشخص کنید. برای پورت‌فوروارد نام آن را هم با شناسهٔ نود بفرستید.',
     p: [
       ['id', 0, S, 'tunnel id'],
       ['node', 0, S, 'node id'],
       ['name', 0, S, 'port forward name on that node; empty = the whole node'],
+      ['fleet', 0, B, 'با مقدار true و بدون هدف دیگر، شمارش مجموع ورودی و خروجی نمای کلی از صفر آغاز می‌شود'],
     ],
   },
 

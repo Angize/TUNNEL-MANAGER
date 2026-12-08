@@ -2428,6 +2428,7 @@ def _cached_list(nid):
 
 TF_IF_MAX = 512
 TF_IF_KEY_MAX = 32
+TF_FLEET_BASE = "/fleet-base"
 TF_CTR_CEIL = 1 << 64
 TF_IF_PRUNE_MISSES = 15
 
@@ -2503,7 +2504,7 @@ def _tf_ingest(nid, net, up, now):
                     stale.append(key)
         for key in stale:
             s = e["if"].pop(key, None)
-            if s and len(e["seed"]) < TF_IF_MAX:
+            if s and (key == "_node" or len(e["seed"]) < TF_IF_MAX):
                 e["seed"][key] = [int(s["crx"]), int(s["ctx"])]
         e["prev_ts"] = now
         e["prev_up"] = up
@@ -2534,7 +2535,10 @@ def _tf_reset(nid, keys):
                 if s:
                     s["crx"] = 0
                     s["ctx"] = 0
-                e["seed"].pop(k, None)
+                if k in e["seed"]:
+                    e["seed"][k] = [0, 0]
+                if k == "_node":
+                    e.pop("fleet_base", None)
 
 
 def _tf_read(nid, keys=None):
@@ -2560,6 +2564,48 @@ def _tf_fields(s):
 def _tf_node_view(nid):
     s = _tf_read(nid, ("_node",)).get("_node")
     return _tf_fields(s) if s else None
+
+
+def _tf_fleet_totals(nodes):
+    rx = tx = 0
+    rx_bps = tx_bps = 0.0
+    with _tf_lock:
+        for node in nodes:
+            e = _tf.get(node["id"])
+            if not e:
+                continue
+            live = e["if"].get("_node")
+            if live:
+                nrx, ntx = live["crx"], live["ctx"]
+                rx_bps += live["rx_bps"]
+                tx_bps += live["tx_bps"]
+            else:
+                nrx, ntx = e["seed"].get("_node", (0, 0))
+            brx, btx = e.get("fleet_base", (0, 0))
+            rx += nrx - brx
+            tx += ntx - btx
+    return rx_bps, tx_bps, rx, tx
+
+
+def _tf_reset_fleet():
+    with _reg_lock:
+        nodes = load_nodes()
+        with _tf_lock:
+            bases, saved = {}, {}
+            for node in nodes:
+                nid = node["id"]
+                if nid not in _tf:
+                    continue
+                data = _tf_saved(_tf[nid])
+                if "_node" in data:
+                    bases[nid] = data["_node"]
+                    data[TF_FLEET_BASE] = bases[nid]
+                    saved[nid] = _enc(data)
+            if saved:
+                _redis().hset(K_TRAFFIC, mapping=saved)
+                _tf_flushed.update(saved)
+                for nid, base in bases.items():
+                    _tf[nid]["fleet_base"] = base
 
 
 def _tf_zero_rates(nid):
@@ -2674,13 +2720,19 @@ def _bw_series(nids, rng, now):
     return {"range": rng, "step": step * k, "end": int(end), "rx": out_rx, "tx": out_tx}
 
 
+def _tf_saved(e):
+    data = dict(e["seed"])
+    data.update({k: [s["crx"], s["ctx"]] for k, s in e["if"].items()})
+    if "fleet_base" in e:
+        data[TF_FLEET_BASE] = e["fleet_base"]
+    return data
+
+
 def _tf_snapshot():
     out = {}
     with _tf_lock:
         for nid, e in _tf.items():
-            d = {k: [int(x[0]), int(x[1])] for k, x in e["seed"].items()}
-            for k, s in e["if"].items():
-                d[k] = [s["crx"], s["ctx"]]
+            d = _tf_saved(e)
             if d:
                 out[nid] = d
     return out
@@ -2768,7 +2820,10 @@ def _stats_boot():
     with _tf_lock:
         for nid in valid & set(tf_raw):
             e = _tf.setdefault(nid, {"prev_ts": 0.0, "prev_up": None, "if": {}, "seed": {}})
-            e["seed"].update(tf_raw[nid])
+            saved = dict(tf_raw[nid])
+            if TF_FLEET_BASE in saved:
+                e["fleet_base"] = saved.pop(TF_FLEET_BASE)
+            e["seed"].update(saved)
             _tf_flushed[nid] = _enc(tf_raw[nid])
     with _uh_lock:
         for nid in valid & set(rings):
@@ -2860,8 +2915,8 @@ def _persist_stats():
         if bw_new:
             p.hset(K_BW_AT, mapping={"%d:%s" % (step, nid): at for nid, step, _k, _n, _v, at in bw_new})
         p.execute()
-    with _tf_lock:
-        _tf_flushed.update(tf_new)
+        with _tf_lock:
+            _tf_flushed.update(tf_new)
     with _uh_lock:
         _uh_flushed.update({nid: n for nid, (n, _v, _a) in uh_new.items()})
     with _bw_lock:
@@ -3609,11 +3664,7 @@ def api_summary(d):
             if any(c is not None and c < UPTIME_OK for c in v["uptime"]):
                 downcnt += 1
 
-    frx_bps = ftx_bps = frx = ftx = 0
-    for n in nodes:
-        v = _tf_node_view(n["id"])
-        if v:
-            frx_bps += v["rx_bps"]; ftx_bps += v["tx_bps"]; frx += v["rx_total"]; ftx += v["tx_total"]
+    frx_bps, ftx_bps, frx, ftx = _tf_fleet_totals(nodes)
 
     offline = len(nodes) - on
     score = max(0, min(100, 100 - offline * 8 - len(crit) * 6 - down * 10 - drift_n * 4 - noping * 3))
@@ -6199,6 +6250,11 @@ def api_link_view(d):
 
 def api_traffic_reset(d):
     d = d or {}
+    if d.get("fleet") is True:
+        if any(d.get(k) for k in ("id", "node", "name")):
+            raise Bad("ambiguous_target", "برای ریست فلیت فقط همان هدف را بفرستید", "specify only the fleet target")
+        _tf_reset_fleet()
+        return {"ok": True}
     if d.get("id"):
         L = get_link(d["id"])
         if not L:

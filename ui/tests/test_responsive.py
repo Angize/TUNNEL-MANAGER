@@ -1167,6 +1167,38 @@ class ResponsivePanel(unittest.TestCase):
         dialog.get_by_role("button", name="شروع انتقال").click()
         self.assertEqual(sent, [dict(job="transfer-test", links=["core40"], clean=True)])
 
+    def test_fleet_traffic_reset_confirms_and_refreshes_totals(self):
+        summary = dict(self.data["summary"], fleet_rx_total=1024**3, fleet_tx_total=2*1024**3,
+                       fleet_rx_bps=12000000, fleet_tx_bps=4000000)
+        requests = []
+        self.page.route("**/api/summary*", lambda r: r.fulfill(json=summary))
+        self.page.route("**/api/traffic-reset", lambda r: requests.append(r))
+        self.resize(360, 800)
+        self.page.reload()
+        card = self.page.locator(".otraf")
+        totals = card.locator(".ttile b")
+        reset = card.get_by_role("button", name="صفر کردن ترافیک کل")
+        expect(totals).to_have_text(["1.00 GB", "2.00 GB"])
+        reset.click()
+        dialog = self.page.get_by_role("alertdialog")
+        dialog.get_by_role("button", name="انصراف").click()
+        expect(dialog).to_have_count(0)
+        self.assertEqual(requests, [])
+        for success in (False, True):
+            reset.click()
+            with self.page.expect_request("**/api/traffic-reset"):
+                dialog.get_by_role("button", name="صفر کن").click()
+            expect(reset).to_be_disabled()
+            request = requests.pop()
+            self.assertEqual(request.request.post_data_json, {"fleet": True})
+            if success:
+                summary.update(fleet_rx_total=0, fleet_tx_total=0)
+            request.fulfill(status=200 if success else 500, json={"ok": success})
+            expect(reset).to_be_enabled()
+            expect(totals).to_have_text(["0 B", "0 B"] if success else ["1.00 GB", "2.00 GB"])
+        expect(card.locator(".tf-top b")).to_have_text(["12 Mbps", "4.0 Mbps"])
+        self.assertTrue(card.evaluate("e => e.scrollWidth <= e.clientWidth"))
+
     def test_resource_dials_fit_inside_phone_cards(self):
         self.resize(320, 568)
         gauges = self.page.locator(".gauge")
