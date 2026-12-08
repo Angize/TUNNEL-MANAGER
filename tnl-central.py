@@ -9309,7 +9309,6 @@ def ech_refresh_loop():
 EVENTS_TTL = 24 * 3600
 K_EVENTS = "tnl:events"
 EV_BATCH = 500
-_REHANDSHAKE = tx("دست‌دادنِ دوباره", "rehandshake")
 
 EV_GROUPS = (("tunnel", tx("تونل", "tunnel")), ("node", tx("نود", "node")), ("rot", tx("چرخش و استخر", "rotation and pools")),
              ("ech", tx("ECH", "ECH")), ("cdn", tx("CDN", "CDN")), ("cfg", tx("تنظیم", "settings")), ("upd", tx("آپدیت", "updates")),
@@ -9325,7 +9324,7 @@ EV_TYPES = (
     ("node-moved", "node", tx("نشانیِ نود جابه‌جا شد", "node address moved")),
     ("rot-due", "rot", tx("چرخش طبقِ زمان‌بندی", "scheduled rotation")),
     ("rot-forced", "rot", tx("چرخشِ اجباری — مسیر جواب نداد", "forced rotation — the path did not answer")),
-    ("rehandshake", "rot", _REHANDSHAKE),
+    ("rehandshake", "rot", tx("تلاش برای اتصال دوباره به نود مقابل", "attempt to reconnect to the peer")),
     ("port-roll", "rot", tx("برگشت با چرخشِ پورتِ مبدأ", "recovered by a source-port roll")),
     ("ladder-revive", "rot", tx("ازسرگیریِ نردبان", "ladder revived")),
     ("burn", "rot", tx("سوختنِ آدرس", "address burned")),
@@ -9408,7 +9407,6 @@ _EV_ROT_AXIS = {
     "sni-rotate":  ("sni", tx("چرخش دامنه", "domain rotation")),
 }
 _EV_ROT_CODE = {
-    "rehandshake": ("warn", _REHANDSHAKE),
     "ladder-revive": ("warn", tx("ازسرگیریِ نردبان پس از بن‌بست", "ladder revived after a dead end")),
 }
 
@@ -9487,6 +9485,9 @@ def _ev_core_text(kind, code, detail, nm):
     axis, sep, rest = raw.partition(":")
     key = rest if sep and axis in ("dst", "src", "ip", "sni") else raw
     if kind == "down":
+        if code == "rehandshake":
+            return ("warn", code, tx("تونل «{0}» در حال اتصال دوباره به نود مقابل است",
+                                     "tunnel '{0}' is reconnecting to the peer", nm), "")
         rf = _EV_DOWN_CODE.get(code, _LINK_LOST)
         return ("bad", "link-down", _down_title(nm), rf)
     if kind == "dial":
