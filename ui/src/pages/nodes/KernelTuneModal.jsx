@@ -4,15 +4,19 @@ import modalLoading from '../../components/ModalLoading.jsx'
 import NodeTile from './NodeTile.jsx'
 import { T } from '../../i18n/fa.js'
 import { changeKernelTune } from './nodeActions.js'
-import { postError, readError } from '../../lib/errors.js'
+import { readError } from '../../lib/errors.js'
+import { useOperations } from '../../state/Operations.jsx'
 import { toast } from '../../lib/toast.js'
 import Msg from '../../components/Msg.jsx'
 import { WarnCap } from '../core/form/controls.jsx'
 
 export default function KernelTuneModal({ node, onClose }) {
   const [status, setStatus] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState(null)
+  const { tuning, start } = useOperations()
+  const [starting, setStarting] = useState(false)
+  const job = tuning?.[node.id]
+  const busy = starting || ['wait', 'run'].includes(job?.state)
+
   const closeRef = useRef(onClose)
 
   closeRef.current = onClose
@@ -40,7 +44,7 @@ export default function KernelTuneModal({ node, onClose }) {
     return () => {
       alive = false
     }
-  }, [node.id])
+  }, [node.id, job?.state])
 
   if (!status) {
     return modalLoading({ icon: 'tune', title: T('kt_title'), subtitle: T('kt_sub'), onClose })
@@ -51,18 +55,10 @@ export default function KernelTuneModal({ node, onClose }) {
   const changed = status.overridden
 
   const run = async (action) => {
-    setBusy(true)
-    setMessage({ cls: '', text: T('kt_working') })
-    const r = await changeKernelTune(node.id, action)
-    if (r.ok && r.d.ok) {
-      toast(action === 'apply' ? T('kt_enabled') : T('kt_disabled'), 'ok')
-      setStatus(r.d)
-      setMessage(null)
-      setBusy(false)
-      return
-    }
-    setMessage({ cls: 'err', text: postError(r) })
-    setBusy(false)
+    setStarting(true)
+    try {
+      await start('nodes', action, [node.id])
+    } finally { setStarting(false) }
   }
 
   const footer = (
@@ -117,7 +113,7 @@ export default function KernelTuneModal({ node, onClose }) {
         ) : null}
       </div>
       <WarnCap tone="gold" text={bbr ? '' : T('kt_nobbr')} />
-      <Msg text={message && message.text} cls={message && message.cls} />
+      <Msg text={busy ? T('kt_working') : job ? (job.state === 'ok' ? T(job.action === 'apply' ? 'kt_enabled' : 'kt_disabled') : 'تیونینگ کامل نشد. جزئیات را در عملیات ببینید.') : ''} cls={job?.state === 'fail' ? 'err' : 'ok'} />
     </Modal>
   )
 }

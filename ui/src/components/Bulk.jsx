@@ -8,34 +8,23 @@ import { leaveGhost } from '../lib/leaveGhost.js'
 import './bulk.css'
 
 export function BulkButton({ bulk }) {
-  const ran = useRef(false)
-  if (bulk.run) ran.current = true
-  if (bulk.run) {
-    const { key, icon, i, k } = bulk.run
-    return (
-      <div className="bulkrun">
-        <Icon name={icon} />
-        <span className="tx">{T('bulk_p_' + key) + ' ' + i + ' ' + T('bulk_of') + ' ' + k}</span>
-        <span className="bar">
-          <i style={{ width: Math.round((100 * i) / Math.max(k, 1)) + '%' }} />
-        </span>
-        {key === 'ping' ? null : (
-          <button type="button" className="stop" onClick={bulk.stop}>
-            {T('bulk_stop')}
-          </button>
-        )}
-      </div>
-    )
-  }
   return (
     <button
-      className={'ghost tone bulkbtn' + (bulk.selecting ? ' on' : '') + (ran.current ? ' back' : '')}
+      className={'ghost tone bulkbtn' + (bulk.selecting ? ' on' : '')}
       onClick={bulk.selecting ? bulk.exit : bulk.start}
     >
       <Icon name={bulk.selecting ? 'check' : 'grid'} />
       {bulk.selecting ? T('bulk_selecting') : T('bulk_btn')}
     </button>
   )
+}
+
+export function BulkProgress({ bulk }) {
+  return bulk.jobs.map(job => <button key={job.id} type="button" className="bulkrun op-inline" onClick={() => bulk.details(job.id)}>
+    <Icon name="queue" /><span className="tx">{T('bulk_p_' + job.action)} · {job.total - job.counts.wait - job.counts.run} از {job.total}</span>
+    <span className="bar"><i style={{ width: (100 * (job.total - job.counts.wait - job.counts.run) / job.total) + '%' }} /></span>
+    <span>جزئیات</span>
+  </button>)
 }
 
 export function SelBox({ on, decorative }) {

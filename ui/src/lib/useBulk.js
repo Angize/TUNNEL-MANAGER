@@ -4,7 +4,7 @@ import { toast } from './toast.js'
 import { stopReorder } from './reorder.js'
 import { closeAllCards } from './openCards.js'
 import { registerCommand } from './pageCommand.js'
-import { useActs } from '../state/ActsContext.jsx'
+import { useOperations } from '../state/Operations.jsx'
 import { T, TF } from '../i18n/fa.js'
 
 const NAMES_SHOWN = 3
@@ -26,16 +26,13 @@ export function bulkNames(links) {
   return rest > 0 ? shown + TF('bulk_more', { n: rest }) : shown
 }
 
-export default function useBulk({ list, command, onDone }) {
-  const { waitDone } = useActs()
+export default function useBulk({ list, command, scope }) {
+  const operations = useOperations()
+  const sending = useRef(false)
   const [selecting, setSelecting] = useState(false)
   const [picked, setPicked] = useState(() => new Set())
-  const [run, setRun] = useState(null)
   const [sheet, setSheet] = useState(false)
-  const stopRef = useRef(false)
-  const runRef = useRef(false)
   const listRef = useRef(list)
-  const actRefs = useRef({})
   const wanted = useRef(false)
   const pingAll = useRef(null)
 
@@ -53,7 +50,7 @@ export default function useBulk({ list, command, onDone }) {
   }, [idsKey])
 
   const start = useCallback(() => {
-    if (runRef.current) return
+    if (sending.current) return
     stopReorder()
     closeAllCards()
     setPicked(new Set())
@@ -75,11 +72,6 @@ export default function useBulk({ list, command, onDone }) {
     })
   }, [])
 
-  const register = useCallback((id, fn) => {
-    actRefs.current[id] = fn
-    return () => { delete actRefs.current[id] }
-  }, [])
-
   const allPicked = ids.length > 0 && ids.every((id) => picked.has(id))
 
   const pickAll = useCallback(() => {
@@ -87,85 +79,24 @@ export default function useBulk({ list, command, onDone }) {
     setPicked((prev) => (every.length && every.every((id) => prev.has(id)) ? new Set() : new Set(every)))
   }, [])
 
-  const cardAction = (link, name, arg) => {
-    const fn = actRefs.current[link.id]
-    return fn ? fn(name, arg) : Promise.resolve(undefined)
-  }
-
-  const runOne = async (action, link) => {
-    const toggle = action.enabled !== undefined
-    if (toggle && (link.enabled !== false) === action.enabled) return ''
-    const res = await cardAction(link, toggle ? 'toggle' : action.key, action.enabled)
-    if (res === undefined) return T('bulk_busy')
-    if (typeof res === 'string') return res
-    if (res.err) return res.err
-    const w = await waitDone(res.act)
-    return w.ok ? '' : w.err
-  }
-
   const execute = async (action, links) => {
-    const k = links.length
-    runRef.current = true
-    stopRef.current = false
-    let ok = 0
-    let bad = 0
-    let skipped = 0
-    let firstErr = ''
-
+    if (sending.current) return
+    sending.current = true
     try {
-      if (action.key === 'ping') {
-        setRun({ key: action.key, icon: action.icon, i: 0, k })
-        await Promise.all(
-          links.map(async (link) => {
-            const res = await cardAction(link, 'ping')
-            if (res === 'ok') ok++
-            else if (res === 'bad') bad++
-            setRun((r) => r && { ...r, i: r.i + 1 })
-          })
-        )
-      } else {
-        for (let i = 0; i < k; i++) {
-          if (stopRef.current) {
-            skipped = k - i
-            break
-          }
-          setRun({ key: action.key, icon: action.icon, i: i + 1, k })
-          const err = await runOne(action, links[i])
-          if (!err) ok++
-          else {
-            bad++
-            if (!firstErr) firstErr = links[i].name + ': ' + err
-          }
-        }
-      }
-    } finally {
-      runRef.current = false
-      setRun(null)
-    }
-
-    let msg = TF(action.key === 'ping' ? 'bulk_ping_done' : 'bulk_done', {
-      a: T('bulk_t_' + action.key),
-      ok,
-      k,
-    })
-    if (bad && action.key !== 'ping') msg += TF('bulk_bad', { n: bad })
-    if (skipped) msg += TF('bulk_skip', { n: skipped })
-    if (firstErr) msg += ' — ' + firstErr
-    toast(msg, bad ? 'err' : 'ok')
-    await onDone()
+      if (await operations.start(scope, action.key, links.map(link => link.id), { bulk: true })) exit()
+    } finally { sending.current = false }
   }
 
   const perform = async (action) => {
     setSheet(false)
     const links = (listRef.current || []).filter((l) => picked.has(l.id))
     const k = links.length
-    if (!k || runRef.current) return
+    if (!k || sending.current) return
     if (action.key !== 'ping') {
       const ask = TF('bulk_q_' + action.key, { k }) + '\n' + bulkNames(links)
       const box = action.tone === 'bad' ? confirmBox : askBox
       if (!(await box(ask, T('bulk_yes_' + action.key)))) return
     }
-    exit()
     await execute(action, links)
   }
 
@@ -175,7 +106,7 @@ export default function useBulk({ list, command, onDone }) {
       toast(T('no_tunnel_check'), 'err')
       return
     }
-    if (!runRef.current) execute(BULK_PING, links)
+    if (!sending.current) execute(BULK_PING, links)
   }
 
   useEffect(
@@ -192,14 +123,11 @@ export default function useBulk({ list, command, onDone }) {
     pingAll.current()
   }, [ready])
 
-  const stop = useCallback(() => {
-    stopRef.current = true
-  }, [])
-
   return {
     selecting,
     picked,
-    run,
+    jobs: operations.jobs.filter(j => j.scope === scope && j.bulk && !j.ended),
+    details: operations.open,
     sheet,
     allPicked,
     count: ids.length,
@@ -207,8 +135,6 @@ export default function useBulk({ list, command, onDone }) {
     exit,
     pick,
     pickAll,
-    register,
-    stop,
     perform,
     openSheet: () => setSheet(true),
     closeSheet: () => setSheet(false),

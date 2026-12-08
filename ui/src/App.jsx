@@ -26,6 +26,7 @@ import { UiConfigProvider } from './state/UiConfigContext.jsx'
 import { SummaryProvider } from './state/SummaryContext.jsx'
 import { ActsProvider, useActs } from './state/ActsContext.jsx'
 import { BulkInstallProvider } from './state/BulkInstallContext.jsx'
+import { OperationsProvider } from './state/Operations.jsx'
 import NodeJobs from './state/NodeJobs.jsx'
 import { HUB_IDS, hasPage, hubFirst, hubOf, hubSize, kindCount, pageComponent } from './pages/index.jsx'
 
@@ -39,6 +40,7 @@ const KIND_KEY = 'tnl_kind_'
 
 function firstPage() {
   const saved = getLS(PAGE_KEY)
+  if (location.hash.startsWith('#operation=')) return 'operations'
   return hubOf(saved) || (hasPage(saved) ? saved : 'overview')
 }
 
@@ -244,6 +246,8 @@ function Shell() {
 
   const navigate = useCallback(async (id, before) => {
     if (!(await mayLeave(id))) return
+    if (id !== 'operations' && location.hash.startsWith('#operation=')) history.replaceState(null, '', location.pathname + location.search)
+    if (id === 'operations' && pageRef.current !== id) setLS('tnl_operations_from', pageRef.current)
     if (before) before()
     navigated.current = true
     const hub = hubOf(id)
@@ -254,6 +258,12 @@ function Shell() {
     }
     setPage(id)
   }, [])
+
+  useEffect(() => {
+    const follow = () => { if (location.hash.startsWith('#operation=')) navigate('operations') }
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
+  }, [navigate])
 
   const onKind = useCallback((kind) => setKinds((prev) => withKind(prev, kind)), [])
 
@@ -287,6 +297,7 @@ function Shell() {
   const Page = pageComponent(page) || pageComponent('overview')
 
   return (
+    <OperationsProvider navigate={navigate}>
     <NodeJobs onNavigate={navigate}>
       <div className="shell">
         <Sidebar
@@ -346,6 +357,7 @@ function Shell() {
       <ToastHost />
       <DialogHost />
     </NodeJobs>
+    </OperationsProvider>
   )
 }
 

@@ -12,9 +12,11 @@ export function useOpenTransfer() {
 export default function NodeJobs({ children, onNavigate }) {
   const [sessions, setSessions] = useState([])
   const [active, setActive] = useState(null)
-  const open = useCallback((node, nodes, filtered) => {
-    setSessions(current => current.some(session => session.node.id === node.id)
-      ? current : [...current, { node, nodes, filtered }])
+  const open = useCallback((node, nodes, filtered, resume) => {
+    setSessions(current => {
+      if (current.some(s => s.node.id === node.id && (!resume || s.resume?.job === resume.job))) return current
+      return [...current.filter(s => s.node.id !== node.id), { node, nodes, filtered, resume }]
+    })
     setActive(node.id)
   }, [])
 
@@ -30,7 +32,7 @@ export default function NodeJobs({ children, onNavigate }) {
       <div className="node-jobs">
         <BulkFabHost onNavigate={onNavigate} />
         {sessions.map(session => (
-          <TransferModal key={session.node.id} {...session} minimized={active !== session.node.id}
+          <TransferModal key={session.resume?.job || session.node.id} {...session} minimized={active !== session.node.id}
             onMinimize={() => setActive(null)} onRestore={() => setActive(session.node.id)}
             onClose={() => finish(session.node.id)} />
         ))}

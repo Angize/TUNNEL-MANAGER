@@ -1,7 +1,6 @@
 export default {
   add_node: 'افزودن نود',
   nd_bulk_title: 'عملیات روی {k} نود',
-  nd_bulk_tune_state: 'وضعیت تیونینگ کرنل روی نود تغییر نکرد',
   nd_bulk_back: 'بازگشت',
   bulk_t_nodeReset: 'ریست ترافیک',
   bulk_t_kernel: 'تیونینگ کرنل',

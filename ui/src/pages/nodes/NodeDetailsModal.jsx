@@ -10,7 +10,7 @@ import { T } from '../../i18n/fa.js'
 import { apiGet, apiPost } from '../../lib/api.js'
 import { readError, translateError } from '../../lib/errors.js'
 import { getUiInterval } from '../../lib/poll.js'
-import { toast } from '../../lib/toast.js'
+import { useDiagnostic } from '../../state/Operations.jsx'
 import { fmtBytes, fmtGb, fmtRate, fmtUptime, num } from '../../lib/num.js'
 import { isCentralStale } from '../../lib/nodes.js'
 import useBusy from '../../lib/useBusy.js'
@@ -49,7 +49,9 @@ export default function NodeDetailsModal({ node, onClose }) {
   const [ips, setIps] = useState(null)
   const [ipsError, setIpsError] = useState('')
   const live = useRef([])
-  const [testing, guard] = useBusy()
+  const [starting, guard] = useBusy()
+  const diagnostic = useDiagnostic('nodes', node.id)
+  const testing = starting || ['wait', 'run'].includes(diagnostic.row?.state)
 
   useEffect(() => {
     if (!node.online) return undefined
@@ -96,20 +98,17 @@ export default function NodeDetailsModal({ node, onClose }) {
     }
   }, [node.id, node.online])
 
-  const retest = async () => {
-    const r = await apiPost('node-test', { id: node.id })
-    if (!r.ok) {
-      toast(readError(r), 'err')
-      return
-    }
-    const probe = r.d.info || {}
-    setOnline(!!r.d.ok)
-    if (r.d.ok) {
-      setStats(probe.stats || {})
-      toast(T('online'), 'ok')
-    } else {
-      toast(T('offline') + ': ' + (translateError(probe.error) || T('not_available')), 'err')
-    }
+  const previousTest = useRef(null)
+  const row = diagnostic.row
+  useEffect(() => {
+    if (previousTest.current === null || !row || row.time === previousTest.current || !['ok', 'fail'].includes(row.state)) return
+    previousTest.current = null
+    setOnline(row.state === 'ok')
+    if (row.result?.stats) setStats(row.result.stats)
+  }, [row])
+  async function retest() {
+    previousTest.current = row?.time || 0
+    if (!await diagnostic.start('ping')) previousTest.current = null
   }
 
   const shownOnline = node.online && online
@@ -149,6 +148,7 @@ export default function NodeDetailsModal({ node, onClose }) {
       footer={footer}
       onClose={onClose}
     >
+      {diagnostic.row?.detail && <p role="status">{diagnostic.row.detail}</p>}
       <div className="nd-head">
         <span className={'dot ' + (shownOnline ? 'ok' : 'bad')} />
         <div className="nd-id">

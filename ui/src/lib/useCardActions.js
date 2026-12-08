@@ -6,11 +6,12 @@ import { toast } from './toast.js'
 import speedResult from './speedResult.js'
 import { loadRebuild } from '../components/RebuildPicker.jsx'
 import { needsPick, sideText } from '../pages/tunnels/sideHealth.js'
+import { useDiagnostic } from '../state/Operations.jsx'
 import { T } from '../i18n/fa.js'
 
 const VIEW_MSG_MS = 4000
 
-export default function useCardActions({ link, onReload, setMessage, withBusy, withToggle, setPickingRebuild, register }) {
+export default function useCardActions({ link, onReload, setMessage, withBusy, withToggle, setPickingRebuild }) {
   const messageTimer = useRef(0)
 
   useEffect(() => () => clearTimeout(messageTimer.current), [])
@@ -21,59 +22,34 @@ export default function useCardActions({ link, onReload, setMessage, withBusy, w
     else if (got === false) onReload()
   }
 
-  const setEnabled = (next, quiet) =>
+  const setEnabled = (next) =>
     withToggle('toggle', async () => {
       const r = await apiPost('link-toggle', { id: link.id, enabled: next })
       const err = r.ok && r.d.ok ? '' : postError(r)
       const bad = err || (r.d && r.d.msg ? translateError(r.d.msg) : '')
-      if (!quiet) toast(bad || T(next ? 'turned_on' : 'turned_off'), bad ? 'err' : 'ok')
+      toast(bad || T(next ? 'turned_on' : 'turned_off'), bad ? 'err' : 'ok')
       await onReload()
       return bad
     })
 
-  const check = async () => {
-    const r = await withBusy('ping', () => {
-      setMessage({ cls: '', text: T('checking_conn') })
-      return apiPost('check-link', { id: link.id })
-    })
-    if (!r) return undefined
-    if (!(r.ok && r.d.ok)) {
-      setMessage({ cls: 'err', text: postError(r) })
-      return 'bad'
-    }
-    if (link.enabled === false) {
-      setMessage({ cls: '', text: T('conn_off') })
-      return 'off'
-    }
-    const d = r.d
-    const aUp = d.a_online && d.a_health && d.a_health.up
-    const bUp = d.b_online && d.b_health && d.b_health.up
-    const allOk = aUp && bUp && d.a_health.alive === true && d.b_health.alive === true
-    setMessage({
-      cls: allOk ? 'ok' : 'err',
-      lines: {
-        ok: allOk,
-        head: allOk ? T('conn_ok') : T('conn_bad'),
-        a: (link.a_name || 'A') + ': ' + sideText(d.a_online, d.a_health, translateError(d.a_error)),
-        b: (link.b_name || 'B') + ': ' + sideText(d.b_online, d.b_health, translateError(d.b_error)),
-      },
-    })
-    return allOk ? 'ok' : 'bad'
-  }
-
-  const speed = async () => {
-    const r = await withBusy('speed', () => {
-      setMessage({ cls: '', text: T('speed_run') })
-      return apiPost('link-speed', { id: link.id })
-    })
-    if (!r) return
-    if (!(r.ok && r.d.ok)) {
-      setMessage({ cls: 'err', text: postError(r) })
-      return
-    }
-    setMessage(speedResult(r.d))
-  }
-
+  const diagnostic = useDiagnostic(link.type === 'core' ? 'core' : 'tunnels', link.id)
+  const test = action => withBusy(action, () => {
+    setMessage(null)
+    return diagnostic.start(action)
+  })
+  const row = diagnostic.row
+  const d = row?.result
+  let diagnosticMessage = null
+  if (row && (row.state === 'wait' || row.state === 'run')) {
+    diagnosticMessage = { text: T(row.action === 'speed' ? 'speed_run' : 'checking_conn') }
+  } else if (row?.action === 'speed' && d?.secs) {
+    diagnosticMessage = speedResult(d)
+  } else if (d && 'a_online' in d) {
+    const ok = row.state === 'ok'
+    diagnosticMessage = { cls: ok ? 'ok' : 'err', lines: { ok, head: T(ok ? 'conn_ok' : 'conn_bad'),
+      a: link.a_name + ' · ' + sideText(d.a_online, d.a_health, translateError(d.a_error)),
+      b: link.b_name + ' · ' + sideText(d.b_online, d.b_health, translateError(d.b_error)) } }
+  } else if (row) diagnosticMessage = { cls: row.state === 'fail' ? 'err' : '', text: row.detail }
   const flip = async () => {
     const r = await withBusy('flip', () => apiPost('link-view', { id: link.id }))
     if (!r) return
@@ -91,21 +67,21 @@ export default function useCardActions({ link, onReload, setMessage, withBusy, w
     onReload()
   }
 
-  const reset = async (quiet) => {
+  const reset = async () => {
     const r = await withBusy('reset', () => apiPost('traffic-reset', { id: link.id }))
     if (!r) return undefined
     const err = r.ok && r.d.ok ? '' : postError(r)
-    if (!quiet) toast(err || T('t_reset_done'), err ? 'err' : 'ok')
+    toast(err || T('t_reset_done'), err ? 'err' : 'ok')
     if (!err) onReload()
     return err
   }
 
-  const startAct = async (key, failKey, quiet) => {
+  const startAct = async (key, failKey) => {
     const r = await withBusy(key, () => apiPost(key + '-link', { id: link.id }))
     if (!r) return undefined
     if (!(r.ok && r.d.act)) {
       const err = postError(r, failKey)
-      if (!quiet) toast(err, 'err')
+      toast(err, 'err')
       return { err }
     }
     setMessage(null)
@@ -113,39 +89,28 @@ export default function useCardActions({ link, onReload, setMessage, withBusy, w
     return { act: r.d.act }
   }
 
-  const bulk = useRef(null)
-  bulk.current = {
-    ping: check,
-    reset: () => reset(true),
-    toggle: (next) => setEnabled(next, true),
-    restart: () => startAct('restart', 'restart_failed', true),
-    rebuild: () => (needsPick(link) ? Promise.resolve({ err: T('bulk_drift') }) : startAct('rebuild', 'rebuild_failed', true)),
-  }
-
-  useEffect(() => {
-    if (register) return register(link.id, (name, arg) => bulk.current[name](arg))
-  }, [register, link.id])
-
   return {
-    check,
-    speed,
+    diagnosticMessage,
+    checking: row && (row.state === 'wait' || row.state === 'run') ? row.action : '',
+    check: () => test('ping'),
+    speed: () => test('speed'),
     flip,
     toggle: (e) => {
       e.stopPropagation()
-      setEnabled(link.enabled === false, false)
+      setEnabled(link.enabled === false)
     },
     resetTraffic: async () => {
-      if (await askBox(T('reset_confirm'), T('reset_yes'))) await reset(false)
+      if (await askBox(T('reset_confirm'), T('reset_yes'))) await reset()
     },
     restart: async () => {
-      if (await askBox(T('restart_confirm'), T('restart_yes'))) await startAct('restart', 'restart_failed', false)
+      if (await askBox(T('restart_confirm'), T('restart_yes'))) await startAct('restart', 'restart_failed')
     },
     rebuild: async () => {
       if (needsPick(link)) {
         await withBusy('rebuild', pickRebuild)
         return
       }
-      if (await askBox(T('rebuild_confirm'), T('tip_rebuild'))) await startAct('rebuild', 'rebuild_failed', false)
+      if (await askBox(T('rebuild_confirm'), T('tip_rebuild'))) await startAct('rebuild', 'rebuild_failed')
     },
   }
 }

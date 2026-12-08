@@ -66,7 +66,7 @@ function SideBox({ link, side, activeIp, rotating }) {
   )
 }
 
-function CoreCard({ link, act, activeEdge, onEdit, onReload, onTag, register, sel }) {
+function CoreCard({ link, act, activeEdge, onEdit, onReload, onTag, sel }) {
   const [open, setOpen] = useState(() => isCardOpen(link.id))
   const [message, setMessage] = useState(null)
   const [picking, setPicking] = useState(false)
@@ -84,14 +84,13 @@ function CoreCard({ link, act, activeEdge, onEdit, onReload, onTag, register, se
 
   const activeIp = (side) => link[side + '_ip_active'] || link[side + '_ip']
 
-  const { check, speed, flip, toggle, resetTraffic, restart, rebuild } = useCardActions({
+  const { diagnosticMessage, checking, check, speed, flip, toggle, resetTraffic, restart, rebuild } = useCardActions({
     link,
     onReload,
     setMessage,
     withBusy,
     withToggle,
     setPickingRebuild,
-    register,
   })
 
   const skipCdn = async (why, force) => {
@@ -221,8 +220,8 @@ function CoreCard({ link, act, activeEdge, onEdit, onReload, onTag, register, se
           <ActionRow act={act} warn={!!(link.cdn && link.cdn.ok === false)} />
 
           <div className="nact iconly">
-            <ActBtn cls="ok" icon="probe" title={T('tip_ping')} busy={busyAct === 'ping'} locked={!!busyAct} onClick={check} />
-            <ActBtn cls="info" icon="gauge" title={T('tip_speed')} busy={busyAct === 'speed'} locked={!!busyAct} onClick={speed} />
+            <ActBtn cls="ok" icon="probe" title={T('tip_ping')} busy={busyAct === 'ping' || checking === 'ping'} locked={!!busyAct || !!checking} onClick={check} />
+            <ActBtn cls="info" icon="gauge" title={T('tip_speed')} busy={busyAct === 'speed' || checking === 'speed'} locked={!!busyAct || !!checking} onClick={speed} />
             <ActBtn
               cls="info"
               icon="flip"
@@ -238,7 +237,7 @@ function CoreCard({ link, act, activeEdge, onEdit, onReload, onTag, register, se
             <ActBtn cls="danger" icon="trash" title={T('tip_delete')} busy={busyAct === 'del'} locked={!!busyAct} onClick={remove} />
           </div>
 
-          <CardResult message={message} />
+          <CardResult message={message || diagnosticMessage} />
         </CardBody>
       </div>
 

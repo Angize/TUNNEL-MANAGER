@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../../components/Icon.jsx'
-import { BulkBar, BulkButton, BulkSheet } from '../../components/Bulk.jsx'
+import { BulkBar, BulkButton, BulkProgress, BulkSheet } from '../../components/Bulk.jsx'
 import useBulkActions, { BULK_PING } from '../../lib/useBulk.js'
 import Toolbar from '../../components/Toolbar.jsx'
 import Reveal from '../../components/Reveal.jsx'
@@ -112,7 +112,7 @@ export default function NodesPage({ active }) {
   const order = useCardReorder('nodes', nodes.map((n) => n.id), reload)
   const byId = new Map(nodes.map((n) => [n.id, n]))
   const ordered = order.map((id) => byId.get(id)).filter(Boolean)
-  const actions = useBulkActions({ list: data ? ordered : null, onDone: reload })
+  const actions = useBulkActions({ scope: 'nodes', list: data ? ordered : null })
   const exitSelection = actions.exit
   useEffect(() => {
     if (!active) exitSelection()
@@ -135,6 +135,7 @@ export default function NodesPage({ active }) {
         </button>
         <BulkButton bulk={actions} />
       </div>
+      <BulkProgress bulk={actions} />
 
       <Toolbar value={query} placeholder={T('nodes_search')} reorder={!actions.selecting} onSearch={setQuery} />
 
@@ -155,7 +156,7 @@ export default function NodesPage({ active }) {
                 <NodeCard
                   key={node.id}
                   node={node}
-                  register={actions.register}
+
                   sel={actions.selecting ? { picked: actions.picked.has(node.id), pick: actions.pick } : null}
                   windowHours={data.windowHours}
                   onToggle={onToggle}
