@@ -138,13 +138,11 @@ export default function OperationsPage({ onNavigate }) {
     return () => { alive = false }
   }, [id, version, retry])
   useEffect(() => { heading.current?.focus(); window.scrollTo(0, 0) }, [id])
-  const list = jobs.filter(j => j.state === tab)
   async function clearFinished() {
     if (!await confirmBox('تاریخچه و جزئیات همهٔ عملیات پایان‌یافته پاک شود؟', 'پاک‌کردن تاریخچه')) return
     setClearing(true)
     try {
       await clearHistory()
-      setLimit(50)
       toast('تاریخچهٔ عملیات پایان‌یافته پاک شد.', 'ok')
     } catch (e) { toast(e.message, 'err') }
     finally { setClearing(false) }
@@ -155,17 +153,20 @@ export default function OperationsPage({ onNavigate }) {
     {detail?.id === id ? <TaskDetails key={id} job={detail} onBack={back} onNavigate={onNavigate} />
       : <section className="op-page"><button className="op-back" onClick={back}>بازگشت به عملیات</button>{!failure && <p>در حال دریافت جزئیات…</p>}</section>}
   </div>
+  const list = jobs.filter(j => j.state === tab)
+  const counts = { run: 0, wait: 0, done: 0 }
+  for (const job of jobs) counts[job.state]++
   return <section className="op-page op-focus" ref={heading} tabIndex={-1}>
     <button className="op-back" onClick={() => onNavigate(getLS('tnl_operations_from') || 'overview')}><Icon name="back" />بازگشت به پنل</button>
     <h1><Icon name="queue" />عملیات</h1>
-    <div className="lseg op-tabs" role="group" aria-label="وضعیت عملیات">{Object.entries(tabs).map(([v, t]) =>
-      <button key={v} className={tab === v ? 'on' : ''} aria-pressed={tab === v} onClick={() => { setTab(v); setLimit(50) }}>{t}<i>{formatNumber(jobs.filter(j => j.state === v).length)}</i></button>)}</div>
-    {error && <p className="flderr" role="alert">{error} <button onClick={refresh}>تلاش دوباره</button></p>}
-    {tab === 'done' && <div className="tbtnrow">
-      <button type="button" className="ghost tone tone-del" disabled={clearing || !list.length} onClick={clearFinished}>
+    <div className="tbtnrow">
+      <button type="button" className="ghost tone tone-del" disabled={clearing || !counts.done} onClick={clearFinished}>
         {clearing ? <span className="bspin ink sm" /> : <Icon name="trash" />}پاک‌کردن تاریخچه
       </button>
-    </div>}
+    </div>
+    <div className="lseg op-tabs" role="group" aria-label="وضعیت عملیات">{Object.entries(tabs).map(([v, t]) =>
+      <button key={v} className={tab === v ? 'on' : ''} aria-pressed={tab === v} onClick={() => { setTab(v); setLimit(50) }}>{t}<i>{formatNumber(counts[v])}</i></button>)}</div>
+    {error && <p className="flderr" role="alert">{error} <button onClick={refresh}>تلاش دوباره</button></p>}
     {list.slice(0, limit).map(job => <button key={job.id} className="card op-card op-link" onClick={() => open(job.id)}>
       <Summary job={job} /><span className="op-foot"><span>{job.current ? <>در حال اجرا روی <bdi>{job.current}</bdi>{job.counts.run > 1 && <> و {formatNumber(job.counts.run - 1)} مورد دیگر</>}</> :
         fmtDay(job.created * 1000) + '، ' + fmtClock(job.created * 1000)}</span><b>جزئیات <Icon name="back" /></b></span>
