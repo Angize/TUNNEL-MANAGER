@@ -13738,7 +13738,7 @@ def _operation_execute(job, row):
     elif key == "ping":
         if rec.get("enabled") is False:
             return "skip", "تونل خاموش است.", {}
-        result = api_check_link(body)
+        result = dict(api_check_link(body), a_name=rec.get("a_name"), b_name=rec.get("b_name"))
         healthy = all(result[s + "_online"] and (result[s + "_health"] or {}).get("up")
                       and result[s + "_health"].get("alive") is True for s in ("a", "b"))
         return ("ok" if healthy else "fail", "اتصال برقرار است" if healthy else "پینگ دو سر تونل تأیید نشد.", result)
@@ -14028,7 +14028,7 @@ class Operations:
                 for rid, row in job["rows"].items():
                     if rid not in group:
                         group[rid] = {k: row[k] for k in ("state", "detail", "revision", "result") if k in row}
-                        group[rid].update(action=job["action"], time=row.get("finished", job["created"]))
+                        group[rid].update(job=job["id"], action=job["action"], time=row.get("finished", job["created"]))
             self.catalog = {"ok": True, "jobs": jobs, "latest": latest, "tuning": tuning, "version": version}
             return self.catalog
 

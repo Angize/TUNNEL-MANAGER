@@ -36,7 +36,7 @@ class ResponsivePanel(unittest.TestCase):
             "summary": {"nodes_total": len(nodes), "ev_seq": "0-0", "ui_interval": 30},
             "readiness": {"ok": True},
             "acts": {"acts": []},
-            "operations": {"ok": True, "jobs": [], "latest": {}, "version": "0"},
+            "operations": {"ok": True, "jobs": [], "latest": {}, "tuning": {}, "version": "0"},
             "nodes": {"nodes": nodes, "uptime_window": 24},
             "node-names": {"nodes": [
                 {**node, "name": "long-datacenter-" + "q" * 36 + node["id"], "online": True}
@@ -884,6 +884,117 @@ class ResponsivePanel(unittest.TestCase):
         if folder := os.environ.get("TNL_DIRECTION_SHOTS"):
             route.evaluate("e => window.scrollBy(0, e.getBoundingClientRect().top + (e.offsetHeight - innerHeight) / 2)")
             route.screenshot(path=str(Path(folder) / "parity-route-dark.png"))
+
+    def test_core_diagnostic_previews_expire_and_history_survives_reload(self):
+        self.check_tunnel_previews("core", "core", 1)
+
+    def test_system_diagnostic_previews_expire_and_history_survives_reload(self):
+        self.check_tunnel_previews("gre", "tunnels", 0)
+
+    def check_tunnel_previews(self, kind, scope, tab):
+        page = self.page
+        self.resize(390, 844)
+        link = dict(id="l", name="test13", type=kind, a_name="SHATEL", b_name="DE01", enabled=True,
+                    a_ip="192.0.2.1", b_ip="192.0.2.2", transport="raw", raw_profile="ah", raw_profile_down="esp", subnet="192.168.13.0/24")
+        page.route("**/api/fleet?kind=" + scope + "*", lambda r: r.fulfill(json=dict(links=[link], total=1)))
+        h = self.task_engine(link=link)
+        release = threading.Event()
+        self.addCleanup(release.set)
+        def ping(_):
+            release.wait(25)
+            return dict(ok=True, a_online=True, b_online=True, a_health=dict(up=True, alive=True, rtt_ms=91),
+                        b_health=dict(up=True, alive=True, rtt_ms=80))
+        h.stack.enter_context(patch.object(p, "api_check_link", ping))
+        h.stack.enter_context(patch.object(p, "api_link_speed", lambda _: dict(ok=True, secs=5, up_mbit=21, down_mbit=42,
+                                                                             up_streams=2, down_streams=3)))
+        page.locator(".tabbar button").nth(2).click()
+        page.locator(".lseg button").nth(tab).click()
+        card = page.locator(".lpane:not([inert]) [data-rid=l]")
+        def expand():
+            expect(card).to_be_visible()
+            header = card.locator(".chead")
+            if header.get_attribute("aria-expanded") != "true":
+                header.press("Enter")
+            expect(header).to_have_attribute("aria-expanded", "true")
+        expand()
+        self.click_route_action(card, "تستِ پینگ")
+        expect(card.locator(".msg")).to_contain_text("در حال")
+        page.reload()
+        expand()
+        expect(card.locator(".msg")).to_contain_text("در حال")
+        release.set()
+        expect(card.locator(".chl")).to_have_count(2)
+        expect(card.locator(".msg")).to_contain_text("91ms")
+        expect(card.locator(".mres")).to_have_count(0, timeout=8000)
+        self.click_route_action(card, "تستِ سرعتِ خودِ تونل")
+        expect(card.locator(".msg")).to_contain_text("42 Mbps")
+        page.reload()
+        expand()
+        with page.expect_response(lambda r: "/api/operations?" in r.url):
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(card.locator(".mres")).to_have_count(0)
+        page.locator(".op-shortcut:visible").click()
+        page.get_by_role("button", name="پایان‌یافته").click()
+        page.locator(".op-link").filter(has_text="تست سرعت").click()
+        expect(page.locator(".op-rows")).to_contain_text("42 Mbps")
+        expect(page.locator(".op-rows")).to_contain_text("21 Mbps")
+        page.reload()
+        expect(page.locator(".op-rows")).to_contain_text("2 جریانِ آپلود")
+        page.get_by_role("button", name="همهٔ عملیات").click()
+        page.locator(".op-link").filter(has_text="تست پینگ").click()
+        expect(page.locator(".op-rows")).to_contain_text("SHATEL")
+        expect(page.locator(".op-rows")).to_contain_text("91ms")
+        expect(page.locator(".op-rows")).to_contain_text("DE01")
+        expect(page.locator(".op-rows")).to_contain_text("80ms")
+        self.assertEqual(len(h.ops.read({})["jobs"]), 2)
+        if folder := os.environ.get("TNL_OP_SHOTS"):
+            page.screenshot(path=str(Path(folder) / ("ping-history-" + scope + ".png")), animations="disabled")
+
+    def test_proxy_ping_and_kernel_action_results_are_only_archived_after_reload(self):
+        page = self.page
+        self.resize(390, 844)
+        node = dict(self.data["nodes"]["nodes"][0], online=True)
+        proxy = dict(id="px", name="proxy-1", addr="192.0.2.9", online=True, nodes=[], tunnels=[], cdn=[], status={})
+        page.route("**/api/nodes?*", lambda r: r.fulfill(json=dict(nodes=[node], uptime_window=24)))
+        page.route("**/api/proxies", lambda r: r.fulfill(json=dict(proxies=[proxy])))
+        status = dict(ok=True, active=False, bbr_available=True, overridden=[])
+        page.route("**/api/node-kernel-tune", lambda r: r.fulfill(json=status))
+        h = self.task_engine(nodes=[node])
+        h.stack.enter_context(patch.object(p._PROXIES, "snap", p._Snap([proxy])))
+        h.stack.enter_context(patch.object(p, "api_proxy_test", lambda _: dict(ok=True, ms=31, reach=40)))
+        def tune(_):
+            status["active"] = True
+            return dict(status)
+        h.stack.enter_context(patch.object(p, "api_node_kernel_tune", tune))
+        page.locator(".tabbar button").nth(1).click()
+        node_card = page.locator(".lpane:not([inert]) [data-rid='1']")
+        def open_tuning():
+            node_card.locator(".chead").press("Enter")
+            node_card.get_by_role("button", name="تیونینگِ شبکه").click()
+            return page.get_by_role("dialog")
+        modal = open_tuning()
+        modal.get_by_role("button", name="روشن کردن", exact=True).click()
+        expect(modal).to_contain_text("تیونینگ روشن شد")
+        page.reload()
+        modal = open_tuning()
+        expect(modal.get_by_role("button", name="خاموش کردن", exact=True)).to_be_visible()
+        expect(modal).not_to_contain_text("تیونینگ روشن شد")
+        modal.get_by_role("button", name="انصراف").click()
+        page.locator(".lseg button").nth(1).click()
+        proxy_card = page.locator(".lpane:not([inert]) [data-rid=px]")
+        proxy_card.locator(".chead").click()
+        self.click_route_action(proxy_card, "تستِ اتصال")
+        expect(proxy_card).to_contain_text("40ms")
+        page.reload()
+        proxy_card.locator(".chead").click()
+        expect(proxy_card.get_by_role("button", name="تستِ اتصال")).to_be_visible()
+        expect(proxy_card).not_to_contain_text("40ms")
+        page.locator(".op-shortcut:visible").click()
+        page.get_by_role("button", name="پایان‌یافته").click()
+        expect(page.locator(".op-link")).to_have_count(2)
+        page.locator(".op-link").filter(has_text="تست پینگ").click()
+        expect(page.locator(".op-rows")).to_contain_text("31ms")
+        expect(page.locator(".op-rows")).to_contain_text("40ms")
 
     def test_core_operation_keeps_its_timer_cancel_and_dismiss_controls(self):
         self.resize(390, 844)

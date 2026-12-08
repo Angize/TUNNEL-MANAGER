@@ -5,16 +5,17 @@ import NodeTile from './NodeTile.jsx'
 import { T } from '../../i18n/fa.js'
 import { changeKernelTune } from './nodeActions.js'
 import { readError } from '../../lib/errors.js'
-import { useOperations } from '../../state/Operations.jsx'
+import { previewRow, useOperations } from '../../state/Operations.jsx'
 import { toast } from '../../lib/toast.js'
 import Msg from '../../components/Msg.jsx'
 import { WarnCap } from '../core/form/controls.jsx'
 
 export default function KernelTuneModal({ node, onClose }) {
   const [status, setStatus] = useState(null)
-  const { tuning, start } = useOperations()
+  const { tuning, previews, start } = useOperations()
   const [starting, setStarting] = useState(false)
   const job = tuning?.[node.id]
+  const preview = previewRow(job, node.id, previews)
   const busy = starting || ['wait', 'run'].includes(job?.state)
 
   const closeRef = useRef(onClose)
@@ -113,7 +114,7 @@ export default function KernelTuneModal({ node, onClose }) {
         ) : null}
       </div>
       <WarnCap tone="gold" text={bbr ? '' : T('kt_nobbr')} />
-      <Msg text={busy ? T('kt_working') : job ? (job.state === 'ok' ? T(job.action === 'apply' ? 'kt_enabled' : 'kt_disabled') : 'تیونینگ کامل نشد. جزئیات را در عملیات ببینید.') : ''} cls={job?.state === 'fail' ? 'err' : 'ok'} />
+      <Msg text={busy ? T('kt_working') : preview ? (job.state === 'ok' ? T(job.action === 'apply' ? 'kt_enabled' : 'kt_disabled') : 'تیونینگ کامل نشد. جزئیات را در عملیات ببینید.') : ''} cls={job?.state === 'fail' ? 'err' : 'ok'} />
     </Modal>
   )
 }
