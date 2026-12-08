@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import SearchField from '../../components/SearchField.jsx'
 import Reveal from '../../components/Reveal.jsx'
 import SwapCascade from '../../components/SwapCascade.jsx'
 import { T, TF } from '../../i18n/fa.js'
@@ -16,11 +18,15 @@ function NodeRow({ node, on, proxyId, onToggle }) {
 }
 
 function NodeList({ proxyId, nodes, picked, onPick }) {
+  const [query, setQuery] = useState('')
   if (nodes === false) return <div className="pxnmsg pxnerr">{T('px_nodes_err')}</div>
   if (!nodes.length) return <div className="muted pxnmsg">{T('px_nodes_none')}</div>
 
-  const all = picked.size === nodes.length
-  const some = picked.size > 0 && !all
+  const term = query.trim().toLowerCase()
+  const shown = nodes.filter(n => [n.name, n.host].some(v => v?.toLowerCase().includes(term)))
+  const selected = shown.filter(n => picked.has(n.id)).length
+  const all = shown.length > 0 && selected === shown.length
+  const some = selected > 0 && !all
   const toggle = (id) =>
     onPick((prev) => {
       const next = new Set(prev)
@@ -29,9 +35,14 @@ function NodeList({ proxyId, nodes, picked, onPick }) {
       return next
     })
   const toggleAll = () =>
-    onPick((prev) => (prev.size === nodes.length ? new Set() : new Set(nodes.map((n) => n.id))))
+    onPick(prev => {
+      const next = new Set(prev)
+      for (const n of shown) { if (all) next.delete(n.id); else next.add(n.id) }
+      return next
+    })
 
   return (
+    <><SearchField type="search" placeholder="جستجوی نام یا آی‌پی نود…" value={query} onValueChange={setQuery} />
     <div className="mslist">
       <div
         className={'msrow pxall' + (all ? ' sel' : some ? ' part' : '')}
@@ -39,13 +50,14 @@ function NodeList({ proxyId, nodes, picked, onPick }) {
         aria-checked={all ? 'true' : some ? 'mixed' : 'false'}
       >
         <span className="mscheck" />
-        <b>{T('px_nodes_all')}</b>
+        <b>{term ? 'انتخاب نتایج جستجو' : T('px_nodes_all')}</b>
         <span className="mssub">
-          {picked.size}/{nodes.length}
+          {selected}/{shown.length}
         </span>
       </div>
       <div className="pxnlist">
-        {nodes.map((node) => (
+        {!shown.length && <p className="muted pxnmsg">نودی پیدا نشد.</p>}
+        {shown.map((node) => (
           <NodeRow
             key={node.id}
             node={node}
@@ -55,7 +67,7 @@ function NodeList({ proxyId, nodes, picked, onPick }) {
           />
         ))}
       </div>
-    </div>
+    </div></>
   )
 }
 
