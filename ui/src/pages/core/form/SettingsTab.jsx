@@ -34,6 +34,24 @@ function RouteChip({ form, fronts, onRoute }) {
   )
 }
 
+export function PerformanceTab({ form, cfg, sides, patch }) {
+  return (
+    <>
+      <Reveal show={wkCarrier(form)}>
+        <WorkersSection form={form} cfg={cfg} sides={sides} patch={patch} />
+      </Reveal>
+      <SwitchRow
+        on={form.Gso}
+        title={T('gso_t')}
+        note={T('gso_d')}
+        onToggle={() => patch({ Gso: !form.Gso })}
+      />
+
+      <FecSection form={form} patch={patch} />
+    </>
+  )
+}
+
 export default function SettingsTab({
   form,
   cfg,
@@ -99,9 +117,6 @@ export default function SettingsTab({
           <BandSection form={form} cfg={cfg} patch={patch} />
         </>
       </Reveal>
-      <Reveal show={wkCarrier(form) && form.Tr !== 'ws'}>
-        <WorkersSection form={form} cfg={cfg} sides={sides} patch={patch} />
-      </Reveal>
       <WsSection
         form={form}
         cfg={cfg}
@@ -144,14 +159,6 @@ export default function SettingsTab({
         </Field>
       </Reveal>
 
-      <SwitchRow
-        on={form.Gso}
-        title={T('gso_t')}
-        note={T('gso_d')}
-        onToggle={() => patch({ Gso: !form.Gso })}
-      />
-
-      <FecSection form={form} patch={patch} />
       <DesyncSection form={form} limits={cfg.limits} enums={cfg.enums} patch={patch} />
 
       <Reveal show={form.Tr !== 'raw'}>

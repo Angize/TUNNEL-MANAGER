@@ -4,7 +4,6 @@ import SwapCascade from '../../../components/SwapCascade.jsx'
 import SwitchRow from '../../../components/SwitchRow.jsx'
 import NumberInput from '../../../components/NumberInput.jsx'
 import { Seg2, SegOpt, Tile, Tiles, WarnCap } from './controls.jsx'
-import WorkersSection from './WorkersSection.jsx'
 import WsPool from './WsPool.jsx'
 import CdnHostField from './CdnHostField.jsx'
 import { cdnAuto } from '../../../lib/cdn.js'
@@ -120,7 +119,6 @@ function Ws({ form, cfg, sides, live, cdnKeys, cdnOwners, serverIp, onCdnMade, p
           <PathChoice title={`دانلود از ${server} به ${client}`} path={form.DownPath} onChange={(v) => patch({ DownPath: v })} />
         </div>
       )}
-      <WorkersSection form={form} cfg={cfg} sides={sides} patch={patch} />
       <CdnShape form={form} enums={cfg.enums} patch={patch} />
       <Reveal show={!form.EdgeOn}>
         <SwitchRow on={form.SelfEch} title={T('selfech_t')} note={T('selfech_d')} onToggle={toggleSelfEch} />

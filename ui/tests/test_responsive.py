@@ -1534,7 +1534,7 @@ class ResponsivePanel(unittest.TestCase):
         card.locator(".chead").click()
         card.get_by_role("button", name="ویرایش", exact=True).click()
         editor = self.page.locator(".modal.edit")
-        editor.get_by_role("tab", name="تنظیمات").click()
+        editor.get_by_role("tab", name="اتصال").click()
         return editor, posted
 
     def test_raw_profiles_and_addresses_submit_one_edited_tunnel(self):
