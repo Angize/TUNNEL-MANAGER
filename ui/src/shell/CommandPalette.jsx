@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../components/Icon.jsx'
+import SearchField from '../components/SearchField.jsx'
 import { T } from '../i18n/fa.js'
 import { apiGet } from '../lib/api.js'
 import { setPageQuery } from '../lib/pageQuery.js'
@@ -159,12 +160,13 @@ export default function CommandPalette({ dark, onNavigate, onToggleTheme, onClos
       <div className="pal">
         <div className="palin">
           <Icon name="search" />
-          <input
-            ref={input}
+          <SearchField
+            inputRef={input}
+            className=""
             placeholder={T('pal_search')}
             autoComplete="off"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onValueChange={setText}
             onKeyDown={onKey}
           />
           <kbd>Esc</kbd>

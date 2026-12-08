@@ -149,6 +149,55 @@ class ResponsivePanel(unittest.TestCase):
         expect(page.locator(".toasts")).to_contain_text("1 از 1 انجام شد")
         self.assertEqual(posted, [{"id": "raw1"}])
 
+    def test_search_clear_restores_nodes_palette_and_picker_without_losing_focus(self):
+        page = self.page
+        self.resize(390, 844)
+        nodes = self.data["nodes"]["nodes"]
+        queries = []
+        def listing(request):
+            query = parse_qs(urlsplit(request.request.url).query).get("q", [""])[0]
+            queries.append(query)
+            request.fulfill(json={"nodes": [n for n in nodes if p._q_match(query, [n["name"]])], "uptime_window": 24})
+        page.route("**/api/nodes?*", listing)
+        page.locator(".tabbar button").nth(1).click()
+        def clear(scope):
+            field = scope.locator("input")
+            button = scope.get_by_role("button", name="پاک‌کردن جست‌وجو", exact=True)
+            expect(button).to_be_visible()
+            button.click()
+            expect(field).to_have_value("")
+            expect(field).to_be_focused()
+            expect(button).to_have_count(0)
+        toolbar = page.locator(".lpane:not([inert]) .toolbar")
+        field = toolbar.locator("input")
+        field.fill('"node-1"')
+        expect(page.locator(".node[data-rid]")).to_have_count(1)
+        if folder := os.environ.get("TNL_FIX_SHOTS"):
+            toolbar.screenshot(path=str(Path(folder) / "node-search-clear.png"))
+        field.fill("stale")
+        clear(toolbar)
+        expect(page.locator(".node[data-rid]")).to_have_count(len(nodes))
+        page.wait_for_timeout(350)
+        self.assertEqual(queries[-1], "")
+        field.blur()
+        page.keyboard.press("Control+k")
+        palette = page.locator(".palin")
+        palette.locator("input").fill("no-such-command")
+        clear(palette)
+        expect(page.locator(".palrow").first).to_be_visible()
+        palette.locator("input").press("Escape")
+        options = [dict(id=str(n), name=f"node-{n}") for n in range(12)]
+        page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=[], paths=[], nodes=options)))
+        page.locator(".tabbar button").nth(2).click()
+        page.locator(".lseg button").filter(has_text="جهت‌دار").click()
+        page.get_by_role("button", name="مسیر جدید").click()
+        page.get_by_label("نود ورودی", exact=True).click()
+        picker = page.locator(".sspop")
+        picker.locator("input").fill("node-11")
+        expect(picker.get_by_role("radio")).to_have_count(1)
+        clear(picker)
+        expect(picker.get_by_role("radio")).to_have_count(len(options))
+
     def test_node_bulk_filters_the_selection_and_stops_before_the_next_node(self):
         page = self.page
         self.resize(360, 800)
@@ -254,6 +303,9 @@ class ResponsivePanel(unittest.TestCase):
         page.get_by_label("فیلتر وضعیت").click()
         page.get_by_role("radio", name="در حال اجرا", exact=True).click()
         expect(page.locator(".op-rows li")).to_have_count(1)
+        page.locator(".op-page .toolbar").get_by_role("button", name="پاک‌کردن جست‌وجو").click()
+        expect(search).to_have_value("")
+        expect(page.get_by_label("فیلتر وضعیت")).to_contain_text("در حال اجرا")
         page.get_by_role("button", name="توقف عملیات", exact=True).click()
         page.get_by_role("alertdialog").locator("button.primary").click()
         expect(page.locator(".op-counts")).to_contain_text("83 اجرا نشد")
@@ -1843,6 +1895,11 @@ class ResponsivePanel(unittest.TestCase):
         self.page.locator(".lseg:not(.nested) button").first.click()
         self.page.locator(".apcard [role=switch]").click()
         bar = self.page.get_by_role("region").filter(has=self.page.locator("button.primary"))
+        expect(self.page.locator(".apep").first).to_be_visible()
+        api_search = self.page.locator(".aplist input.search")
+        api_search.fill("no-such-endpoint")
+        expect(self.page.locator(".apep")).to_have_count(0)
+        self.page.locator(".aplist").get_by_role("button", name="پاک‌کردن جست‌وجو").click()
         expect(self.page.locator(".apep").first).to_be_visible()
         for width, height in [(1280, 720), (320, 568), (841, 360), (1920, 800)]:
             with self.subTest(width=width):

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { GripIcon } from './Grip.jsx'
+import SearchField from './SearchField.jsx'
 import { reorderMode, subscribeReorder, toggleReorder } from '../lib/reorder.js'
 import { latinNumber } from '../lib/num.js'
 import { T } from '../i18n/fa.js'
@@ -23,18 +24,13 @@ export default function Toolbar({ value, placeholder, reorder, onSearch }) {
     const v = latinNumber(raw)
     setText(v)
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => onSearch(v.trim()), DEBOUNCE)
+    if (v) timer.current = setTimeout(() => onSearch(v.trim()), DEBOUNCE)
+    else onSearch('')
   }
 
   return (
     <div className="toolbar">
-      <input
-        className="search"
-        aria-label={placeholder}
-        placeholder={placeholder}
-        value={text}
-        onChange={(e) => change(e.target.value)}
-      />
+      <SearchField placeholder={placeholder} value={text} onValueChange={change} />
       {reorder ? (
         <button
           className="reordbtn"
