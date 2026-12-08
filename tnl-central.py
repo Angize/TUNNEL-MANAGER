@@ -9422,7 +9422,7 @@ EV_TYPES = (
     ("node-moved", "node", tx("نشانیِ نود جابه‌جا شد", "node address moved")),
     ("rot-due", "rot", tx("چرخش طبقِ زمان‌بندی", "scheduled rotation")),
     ("rot-forced", "rot", tx("چرخشِ اجباری — مسیر جواب نداد", "forced rotation — the path did not answer")),
-    ("rehandshake", "rot", tx("دست‌دادنِ دوباره، پیش از سوزاندن", "rehandshake before burning")),
+    ("rehandshake", "rot", tx("تلاش برای اتصال دوباره به نود مقابل", "attempt to reconnect to the peer")),
     ("port-roll", "rot", tx("برگشت با چرخشِ پورتِ مبدأ", "recovered by a source-port roll")),
     ("ladder-revive", "rot", tx("ازسرگیریِ نردبان", "ladder revived")),
     ("burn", "rot", tx("سوختنِ آدرس", "address burned")),
@@ -9505,7 +9505,6 @@ _EV_ROT_AXIS = {
     "sni-rotate":  ("sni", tx("چرخش دامنه", "domain rotation")),
 }
 _EV_ROT_CODE = {
-    "rehandshake": ("warn", tx("دست‌دادنِ دوباره، پیش از سوزاندنِ هر آدرسی", "rehandshake before burning any address")),
     "ladder-revive": ("warn", tx("ازسرگیریِ نردبان پس از بن‌بست", "ladder revived after a dead end")),
 }
 
@@ -9584,6 +9583,9 @@ def _ev_core_text(kind, code, detail, nm):
     axis, sep, rest = raw.partition(":")
     key = rest if sep and axis in ("dst", "src", "ip", "sni") else raw
     if kind == "down":
+        if code == "rehandshake":
+            return ("warn", code, tx("تونل «{0}» در حال اتصال دوباره به نود مقابل است",
+                                     "tunnel '{0}' is reconnecting to the peer", nm), "")
         rf = _EV_DOWN_CODE.get(code, _LINK_LOST)
         return ("bad", "link-down", _down_title(nm), rf)
     if kind == "dial":
