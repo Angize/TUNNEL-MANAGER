@@ -93,7 +93,7 @@ function curlSpans(text) {
 
 function Term({ label, children }) {
   return (
-    <div className="apterm">
+    <div className="apterm" dir="ltr" lang="en">
       <div className="aptermh">
         <i />
         <i />
@@ -138,7 +138,7 @@ function Body({ cmd, method, token, base }) {
           {params.map(([name, req, type, text]) => (
             <div className="aprm" key={name}>
               <div className="aprmh">
-                <code className="mono">{name}</code>
+                <code className="mono" dir="ltr" lang="en">{name}</code>
                 <span className="aptype mono">{type}</span>
                 {req ? <span className="apreq">{TEXT.req}</span> : null}
               </div>
@@ -220,7 +220,7 @@ function Row({ cmd, method, token, open, onToggle, base }) {
     <div className={'apep' + (open ? ' open' : '')}>
       <div className="apsum" aria-expanded={open ? 'true' : 'false'} {...pressable(toggle)}>
         <span className={'apm ' + method.toLowerCase()}>{method}</span>
-        <code className="appath mono">/api/{cmd}</code>
+        <code className="appath mono" dir="ltr" lang="en">/api/{cmd}</code>
         <span className="apt">{doc.t || ''}</span>
         {token ? null : <span className="apdeny">{TEXT.deny}</span>}
         <Icon name="chev" />
@@ -260,7 +260,7 @@ export default function ApiRef() {
     })
 
   return (
-    <div className="card sg sc-panel apref" dir="ltr">
+    <div className="card sg sc-panel apref" dir="rtl" lang="fa">
       <div className="sghd">
         <span className="sgt">
           <Icon name="reference" />
@@ -272,7 +272,7 @@ export default function ApiRef() {
       <div className="apguide">
         <div className="apbase">
           <span>{TEXT.base}</span>
-          <CopyValue text={base} />
+          <span dir="ltr" lang="en"><CopyValue text={base} /></span>
         </div>
         <div className={'apgbox' + (guide ? ' open' : '')}>
           <button
