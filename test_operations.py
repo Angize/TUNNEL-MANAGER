@@ -207,14 +207,15 @@ class OperationTests(unittest.TestCase):
             handle = dict(key=key, target="core1", waiting=False, state="done", pct=100, can=False, **fields)
             p._operation_watch(key, "core", "editLink" if key.startswith("link:") else "createLink", key, p._act_operation(handle))
             row = h.detail(key)["rows"][0]
-            self.assertEqual(row.get("tunnel"), None if key == "new:no-link" else card)
-        row = p._operation_row("lid", "core1", "ok")
+            self.assertEqual(row["destination"], {"page": "core"} if key == "new:no-link" else card)
+        row = dict(p._operation_row("lid", "core1", "ok"), link_page="core")
         for transferred in (False, True):
             jid = "transfer-" + str(transferred)
             h.ops.observe(jid, "nodes", "transfer", [row], True, transferStarted=transferred)
-            self.assertEqual(h.detail(jid)["rows"][0].get("tunnel"), card if transferred else None)
+            self.assertEqual(h.detail(jid)["rows"][0]["destination"], card if transferred else {"page": "nodes"})
         with patch.object(p._LINKS, "snap", p._Snap([dict(id="other", name="core1", type="core")])):
-            self.assertNotIn("tunnel", h.detail("link:lid")["rows"][0])
+            self.assertEqual(h.detail("link:lid")["rows"][0]["destination"], {"page": "core"})
+            self.assertEqual(h.detail("transfer-True")["rows"][0]["destination"], {"page": "core"})
 
     def test_stop_skips_waiting_and_keeps_real_result_for_dispatched_node(self):
         release = threading.Event()
@@ -338,6 +339,8 @@ while True:
             entered.set()
             release.wait(5)
             p._install_step(jid, "ssh", "ok")
+            with p._install_lock:
+                p._install_jobs[jid]["node_id"] = "2"
             p._install_finish(jid, True, "تمام شد")
         with patch.object(p, "_gate_ready"), patch.object(p, "_install_worker_inner", install):
             r = p.api_node_install({"name": "new-node", "ssh_host": "192.0.2.240", "ssh_pass": "SECRET-FOR-TEST"})
@@ -345,6 +348,7 @@ while True:
             jid = "install-" + r["job"]
             p._operation_sample(jid)
             self.assertEqual(self.h.detail(jid)["counts"]["run"], 1)
+            self.assertTrue(all(r["destination"] == {"page": "nodes"} for r in self.h.detail(jid)["rows"]))
             release.set()
             for _ in range(100):
                 p._operation_sample(jid)
@@ -352,6 +356,7 @@ while True:
                     break
                 time.sleep(.01)
             self.assertTrue(self.h.detail(jid)["ended"])
+            self.assertTrue(all(r["destination"] == {"page": "nodes", "id": "2", "name": "node-2"} for r in self.h.detail(jid)["rows"]))
             raw = self.h.store.hgetall(self.h.prefix + jid)
             self.assertNotIn("SECRET-FOR-TEST", json.dumps(raw))
 
@@ -381,6 +386,7 @@ while True:
                     pushed.assert_not_called()
                 end = self.h.observed_end(jid)
                 self.assertEqual((end["action"], end["counts"]["ok"]), ("update" + kind.title(), 1))
+                self.assertEqual(end["rows"][0]["destination"], {"page": "nodes", "id": "1", "name": "node-1"})
                 pushed.assert_called_once()
 
     def test_stage_generation_keeps_its_own_result_and_queue_can_be_cancelled(self):
@@ -389,6 +395,7 @@ while True:
             with self.h.ops.slot("other", ["panel-stage"]):
                 jid = "stage-" + p.api_core_stage({})["job"]
                 self.assertEqual(self.h.detail(jid)["state"], "wait")
+                self.assertEqual(self.h.detail(jid)["rows"][0]["destination"], {"page": "set-upkeep"})
                 self.h.ops.control({"id": jid, "command": "stop"})
             self.assertEqual(self.h.observed_end(jid)["counts"]["skip"], 1)
             fetch.assert_not_called()
@@ -400,8 +407,9 @@ while True:
         def prepare(jid, cfg, name, port, pon, pid, source):
             for key, _ in p._TRANSFER_STEPS:
                 p._install_step(jid, key, "ok")
-            p._transfer_stage(jid, source=source, destination="2", sourceTunnels=[dict(id="link", name="core1", blocked=False)])
+            p._transfer_stage(jid, source=source, destination="2", sourceTunnels=[dict(id="link", name="core1", kind="core", blocked=False)])
             with p._install_lock:
+                p._install_jobs[jid]["node_id"] = "2"
                 p._install_jobs[jid]["destination_identity"] = ("stub",)
             p._install_finish(jid, True, "آماده")
         link = dict(id="link", name="core1", type="core", a_node="1", b_node="3")
@@ -415,6 +423,7 @@ while True:
                     break
                 time.sleep(.01)
             self.assertTrue(self.h.detail(jid)["attention"])
+            self.assertTrue(all(r["destination"] == {"id": "2", "name": "node-2", "page": "nodes"} for r in self.h.detail(jid)["rows"]))
             with self.h.ops.slot("other", ["3"]):
                 body = dict(job=r["job"], links=["link"], clean=False)
                 p.api_transfer_run(body)
@@ -423,6 +432,7 @@ while True:
                 self.assertEqual(self.h.detail(jid)["counts"]["wait"], 1)
                 move.assert_not_called()
             self.assertEqual(self.h.observed_end(jid)["counts"]["ok"], 1)
+            self.assertEqual(self.h.detail(jid)["rows"][0]["destination"], {"page": "core", "id": "link", "name": "core1"})
             self.assertEqual(set(self.h.store.hgetall(self.h.prefix + jid)), {"meta", "r:link"})
             move.assert_called_once()
             another = p.api_transfer_prepare(dict(name="node-2", source="1", ssh_host="192.0.2.2", ssh_pass="TEMP-PASSWORD"))
@@ -450,3 +460,18 @@ while True:
                 time.sleep(.01)
             self.assertEqual(self.h.detail("batch-" + r["batch"])["counts"]["skip"], 1)
             install.assert_not_called()
+
+    def test_batch_rows_link_registered_node_ids_even_after_install_session_expires(self):
+        def install(jid, *args):
+            with p._install_lock:
+                p._install_jobs[jid]["node_id"] = "5"
+            for key, _ in p._INSTALL_STEPS:
+                p._install_step(jid, key, "ok")
+            p._install_finish(jid, True, "تمام شد")
+        with patch.object(p, "_gate_ready"), patch.object(p, "_install_worker_inner", install):
+            result = p.api_node_install_batch({"rows": [{"name": "new-node", "ssh_host": "192.0.2.240", "ssh_pass": "test"}]})
+            jid = "batch-" + result["batch"]
+            detail = self.h.observed_end(jid)
+        p._install_jobs.clear()
+        self.assertEqual(detail["rows"][0]["id"], "0")
+        self.assertEqual(self.h.detail(jid)["rows"][0]["destination"], {"page": "nodes", "id": "5", "name": "node-5"})

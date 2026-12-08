@@ -222,7 +222,7 @@ class ResponsivePanel(unittest.TestCase):
         page.locator(".bulkbtn:visible").click()
         bar = page.locator(".bulkbar:not(.leaving)")
         bar.locator(".all").click()
-        page.locator(".toolbar:visible input").fill("sample")
+        page.locator(".lpane:not([inert]) .toolbar input").fill("sample")
         expect(bar.locator(".cnt")).to_have_text("2 از 2")
         bar.locator(".go").click()
         menu = page.get_by_role("dialog")
@@ -1000,12 +1000,14 @@ class ResponsivePanel(unittest.TestCase):
         page = self.page
         self.resize(390, 844)
         h = self.task_engine()
-        links = [dict(id=name, name=name, type=kind, a_node="1", b_node="2", a_name="A", b_name="B",
+        links = [dict(id="link-" + name, name=name, type=kind, a_node="1", b_node="2", a_name="A", b_name="B",
                       a_ip="192.0.2.1", b_ip="192.0.2.2", enabled=True, transport="raw", raw_profile="ah",
                       subnet="192.168.1.0/24", tunnel_id=1)
-                 for name, kind in (("core1", "core"), ("core10", "core"), ("native1", "gre"), ("native10", "gre"))]
+                 for name, kind in (("core1", "core"), ("core10", "core"), ("native41", "gre"), ("native410", "gre"))]
         h.stack.enter_context(patch.object(p._LINKS, "snap", p._Snap(links)))
         h.stack.enter_context(patch.object(p, "api_traffic_reset", lambda _: {"ok": True}))
+        h.stack.enter_context(patch.object(p, "api_check_link", lambda _: dict(ok=True, a_online=True, b_online=True,
+            a_health={"up": False}, b_health={"up": False})))
         def listing(request):
             args = parse_qs(urlsplit(request.request.url).query)
             kind = args["kind"][0]
@@ -1014,17 +1016,57 @@ class ResponsivePanel(unittest.TestCase):
                        and p._q_match(query, [link["name"]])]
             request.fulfill(json={"links": matches, "total": len(matches)})
         page.route("**/api/fleet?*", listing)
-        for index, scope in ((0, "core"), (2, "tunnels")):
-            name = links[index]["name"]
-            jid = h.post("reset", [name], scope)
-            h.end(jid)
+        for index, scope, action in ((0, "core", "reset"), (2, "tunnels", "ping")):
+            name, lid = links[index]["name"], links[index]["id"]
+            jid = h.post(action, [lid], scope)
+            self.assertEqual(h.end(jid)["counts"]["fail" if action == "ping" else "ok"], 1)
             page.goto(ORIGIN + "#operation=" + jid)
             page.get_by_role("button", name="مشاهدهٔ تونل " + name, exact=True).wait_for()
             page.locator(".op-rows li").first.click(position={"x": 40, "y": 15})
             pane = page.locator(".lpane:not([inert])").filter(has=page.locator("[data-rid]"))
             expect(pane.locator(".toolbar input")).to_have_value('"' + name + '"')
             expect(pane.locator("[data-rid]")).to_have_count(1)
-            expect(pane.locator(f'[data-rid="{name}"] .chead')).to_have_attribute("aria-expanded", "true")
+            expect(pane.locator(f'[data-rid="{lid}"] .chead')).to_have_attribute("aria-expanded", "true")
+
+    def test_operation_rows_open_nodes_proxies_routes_and_panel_upkeep(self):
+        page = self.page
+        self.resize(390, 844)
+        h = self.task_engine()
+        nodes = self.data["nodes"]["nodes"]
+        def node_list(req):
+            term = parse_qs(urlsplit(req.request.url).query).get("q", [""])[0]
+            req.fulfill(json=dict(nodes=[n for n in nodes if p._q_match(term, [n["name"]])], uptime_window=24))
+        page.route("**/api/nodes?*", node_list)
+        proxies = [dict(id="p" + n, name="proxy-" + n, addr="192.0.2.9", nodes=[], tunnels=[], cdn=[], status={}) for n in ("1", "10")]
+        routes = [dict(id="r" + n, name="route" + n, revision="v", ingress="1", up="l", down="l",
+                       steps=[], traffic={}, subnet="10.240.0.0/30", mtu=1180) for n in ("1", "10")]
+        path = dict(id="l", name="core1", a_node="1", b_node="2", a_ip="192.0.2.1", b_ip="192.0.2.2")
+        page.route("**/api/proxies", lambda r: r.fulfill(json=dict(proxies=proxies)))
+        page.route("**/api/directional", lambda r: r.fulfill(json=dict(routes=routes, paths=[path], nodes=nodes)))
+        h.stack.enter_context(patch.object(p._PROXIES, "snap", p._Snap(proxies)))
+        h.stack.enter_context(patch.object(p._M, "directional", {r["id"]: r for r in routes}))
+        cases = [
+            ("nodes", "updateCore", "1", "node-1", "1", {}),
+            ("nodes", "installBatch", "0", "node-2", "2", {"node_id": "2"}),
+            ("proxies", "ping", "p1", "proxy-1", "p1", {}),
+            ("directional", "speed", "r1", "route1", "dir-r1", {}),
+            ("directional", "routeApply", "2", "node-2", "2", {}),
+        ]
+        for scope, action, rid, name, card, fields in cases:
+            with self.subTest(action=action):
+                row = dict(p._operation_row(rid, name, "fail"), **fields)
+                h.ops.observe(action, scope, action, [row], True, handle="r1")
+                page.goto(ORIGIN + "#operation=" + action)
+                expect(page.locator(".op-rows bdi")).to_have_text(name)
+                page.locator(".op-rows li").click(position={"x": 40, "y": 15})
+                pane = page.locator(".lpane:not([inert])").filter(has=page.locator("[data-rid]"))
+                expect(pane.locator(".toolbar input")).to_have_value('"' + name + '"')
+                expect(pane.locator("[data-rid]")).to_have_count(1)
+                expect(pane.locator(f'[data-rid="{card}"] .chead')).to_have_attribute("aria-expanded", "true")
+        h.ops.observe("stage", "nodes", "stage", [p._operation_row("panel", "v1", "ok")], True)
+        page.goto(ORIGIN + "#operation=stage")
+        page.get_by_role("button", name="مشاهدهٔ نگهداری پنل").press("Enter")
+        expect(page.locator(".lpane:not([inert]) .upkeep")).to_be_visible()
 
     def test_core_diagnostic_previews_expire_and_history_survives_reload(self):
         self.check_tunnel_previews("core", "core", 1)
