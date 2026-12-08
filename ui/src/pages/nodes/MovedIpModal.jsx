@@ -43,16 +43,12 @@ export default function MovedIpModal({ node, onClose, onAdopted }) {
   return (
     <Modal icon="warn" title={T('mv_title')} subtitle={node.name} footer={footer} onClose={onClose}>
       <div className="kt-desc">{T('mv_desc')}</div>
-      <div className="nd-grid">
-        <NodeTile icon="address" label={T('mv_new')}>
-          <span className="mono" style={{ direction: 'ltr' }}>
-            {node.moved_to}
-          </span>
+      <div className="nd-grid nd-addresses">
+        <NodeTile icon="address" label={T('mv_new')} ltr>
+          <span className="mono">{node.moved_to.replace(/:\d+$/, '')}</span>
         </NodeTile>
-        <NodeTile icon="address" label={T('mv_old')}>
-          <span className="mono" style={{ direction: 'ltr' }}>
-            {node.host + ':' + node.port}
-          </span>
+        <NodeTile icon="address" label={T('mv_old')} ltr>
+          <span className="mono">{node.host}</span>
         </NodeTile>
       </div>
       <Msg text={message} />

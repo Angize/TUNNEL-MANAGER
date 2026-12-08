@@ -150,6 +150,37 @@ class ResponsivePanel(unittest.TestCase):
         expect(page.locator(".toasts")).to_contain_text("1 از 1 انجام شد")
         self.assertEqual(posted, [{"id": "raw1"}])
 
+    def test_moved_node_displays_both_full_hosts_without_the_agent_ports(self):
+        page = self.page
+        self.resize(390, 844)
+        pairs = [
+            ("203.123.145.167", "198.154.203.219", 8099),
+            ("2001:db8:1234:5678:9abc:def0:1234:8099", "2001:db8:abcd:9876:1234:5678:9abc:8123", 18099),
+        ]
+        nodes = [dict(node, host=old, port=8099, moved_to=f"{new}:{port}")
+                 for node, (old, new, port) in zip(self.data["nodes"]["nodes"], pairs)]
+        page.route("**/api/nodes?*", lambda r: r.fulfill(json={"nodes": nodes, "uptime_window": 24}))
+        page.locator(".tabbar button").nth(1).click()
+        for node, (old, new, _) in zip(nodes, pairs):
+            page.locator(f'[data-rid="{node["id"]}"] .mvwarn').click()
+            dialog = page.get_by_role("dialog")
+            hosts = dialog.locator(".nd-tile b")
+            expect(hosts).to_have_text([new, old], timeout=2000)
+            for width in (320, 390, 1024):
+                with self.subTest(host=old, width=width):
+                    self.resize(width, 844)
+                    for host in hosts.all():
+                        self.assertTrue(host.evaluate("""el => {
+                            const range = document.createRange()
+                            range.selectNodeContents(el.querySelector('.mono'))
+                            const box = el.getBoundingClientRect()
+                            return box.width > 0 && box.left >= 0 && box.right <= innerWidth &&
+                                [...range.getClientRects()].every(r => r.left >= box.left - 1 &&
+                                    r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1)
+                        }"""))
+            dialog.get_by_role("button", name="بستن", exact=True).last.click()
+            expect(dialog).to_have_count(0)
+
     def test_search_clear_restores_nodes_palette_and_picker_without_losing_focus(self):
         page = self.page
         self.resize(390, 844)

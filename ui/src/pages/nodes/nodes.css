@@ -410,6 +410,14 @@
   text-align: right;
 }
 
+.nd-addresses {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
+.nd-addresses b {
+  white-space: normal;
+}
+
 .nd-off {
   display: flex;
   flex-direction: column;
