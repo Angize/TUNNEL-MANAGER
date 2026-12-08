@@ -137,7 +137,7 @@ export function OperationsProvider({ children, navigate }) {
   const control = useCallback(async (job, command) => {
     if (command === 'stop') {
       const queued = job.bulk || job.action === 'installBatch'
-      const message = 'توقف عملیات «' + operationTitle(job) + '»؟' + (queued ? '\nموارد در صف اجرا نمی‌شوند. مواردی که شروع شده‌اند تا پایان ادامه دارند.' : '')
+      const message = 'توقف عملیات «' + operationInfo(job).title + '»؟' + (queued ? '\nموارد در صف اجرا نمی‌شوند. مواردی که شروع شده‌اند تا پایان ادامه دارند.' : '')
       if (!await confirmBox(message, 'توقف عملیات')) return
     }
     const r = await apiPost('operation-control', { id: job.id, command })
@@ -157,16 +157,35 @@ export function OperationsProvider({ children, navigate }) {
   return <Context.Provider value={{ ...data, previews, error, refresh, start, control, open }}>{children}</Context.Provider>
 }
 
-const titles = {
-  ping: 'تست پینگ', speed: 'تست سرعت', apply: 'اعمال تیونینگ کرنل', revert: 'بازگرداندن تنظیمات کرنل',
-  reset: 'ریست ترافیک', nodeReset: 'ریست ترافیک', deleteNode: 'حذف نود', on: 'روشن کردن تونل',
-  off: 'خاموش کردن تونل', restart: 'راه‌اندازی دوبارهٔ تونل', rebuild: 'بازسازی', createLink: 'ساخت تونل',
-  editLink: 'ویرایش تونل', deleteLink: 'حذف تونل', installBatch: 'افزودن گروهی نودها', install: 'نصب نود',
-  updateAgent: 'به‌روزرسانی ایجنت', updateCore: 'به‌روزرسانی هسته', stage: 'آماده‌سازی هسته',
-  transfer: 'انتقال نود', routeApply: 'اعمال مسیر جهت‌دار', enable: 'روشن کردن مسیر', disable: 'توقف مسیر',
+const actions = {
+  ping: { title: 'تست پینگ', icon: 'probe' },
+  speed: { title: 'تست سرعت', icon: 'gauge' },
+  apply: { title: 'اعمال تیونینگ کرنل', icon: 'tune' },
+  revert: { title: 'بازگرداندن تنظیمات کرنل', icon: 'undo' },
+  reset: { title: 'ریست ترافیک', icon: 'reset' },
+  nodeReset: { title: 'ریست ترافیک', icon: 'reset' },
+  deleteNode: { title: 'حذف نود', icon: 'trash' },
+  on: { title: 'روشن کردن تونل', icon: 'bolt' },
+  off: { title: 'خاموش کردن تونل', icon: 'plugoff' },
+  restart: { title: 'راه‌اندازی دوبارهٔ تونل', icon: 'restart' },
+  rebuild: { title: 'بازسازی', icon: 'rebuild' },
+  createLink: { title: 'ساخت تونل', icon: 'addTunnel' },
+  editLink: { title: 'ویرایش تونل', icon: 'pen' },
+  deleteLink: { title: 'حذف تونل', icon: 'trash' },
+  installBatch: { title: 'افزودن گروهی نودها', icon: 'bulkInstall' },
+  install: { title: 'نصب نود', icon: 'addNode' },
+  updateAgent: { title: 'به‌روزرسانی ایجنت', icon: 'deploy' },
+  updateCore: { title: 'به‌روزرسانی هسته', icon: 'cpu' },
+  stage: { title: 'آماده‌سازی هسته', icon: 'download' },
+  transfer: { title: 'انتقال نود', icon: 'nodeTransfer' },
+  routeApply: { title: 'اعمال مسیر جهت‌دار', icon: 'route' },
+  enable: { title: 'روشن کردن مسیر', icon: 'bolt' },
+  disable: { title: 'توقف مسیر', icon: 'plugoff' },
 }
-export function operationTitle(job) {
-  return titles[job.action] || 'عملیات تونل'
+const genericAction = { title: 'عملیات تونل', icon: 'queue' }
+
+export function operationInfo(job) {
+  return actions[job.action] || genericAction
 }
 
 export function useDiagnostic(scope, id, revision) {

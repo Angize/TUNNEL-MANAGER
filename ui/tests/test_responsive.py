@@ -885,6 +885,29 @@ class ResponsivePanel(unittest.TestCase):
             route.evaluate("e => window.scrollBy(0, e.getBoundingClientRect().top + (e.offsetHeight - innerHeight) / 2)")
             route.screenshot(path=str(Path(folder) / "parity-route-dark.png"))
 
+    def test_each_known_operation_renders_an_action_icon_in_the_history(self):
+        h = self.task_engine()
+        observed = {
+            "nodes": ("install", "installBatch", "transfer", "stage", "updateAgent", "updateCore"),
+            "tunnels": ("createLink", "editLink", "deleteLink"),
+            "directional": ("routeApply", "enable", "disable"),
+        }
+        cases = {(scope, action) for groups in (p._OPERATION_ACTIONS, observed)
+                 for scope, actions in groups.items() for action in actions}
+        for scope, action in cases:
+            h.ops.observe(scope + "-" + action, scope, action, [p._operation_row("1", "test1", "ok")], True)
+        page = self.page
+        self.resize(390, 844)
+        page.reload()
+        page.locator(".op-shortcut:visible").click()
+        page.get_by_role("button", name="پایان‌یافته").click()
+        icons = page.locator(".op-link .op-icon svg")
+        expect(icons).to_have_count(len(cases))
+        queue = page.locator(".op-page h1 svg").inner_html()
+        for markup in icons.evaluate_all("icons => icons.map(icon => icon.innerHTML)"):
+            self.assertTrue(markup)
+            self.assertNotEqual(markup, queue)
+
     def test_core_diagnostic_previews_expire_and_history_survives_reload(self):
         self.check_tunnel_previews("core", "core", 1)
 
@@ -917,6 +940,12 @@ class ResponsivePanel(unittest.TestCase):
                 header.press("Enter")
             expect(header).to_have_attribute("aria-expanded", "true")
         expand()
+        def glyph(container):
+            svg = container.locator("svg")
+            expect(svg).to_be_visible()
+            return svg.inner_html()
+        ping_icon = glyph(card.get_by_role("button", name="تستِ پینگ", exact=True))
+        speed_icon = glyph(card.get_by_role("button", name="تستِ سرعتِ خودِ تونل", exact=True))
         self.click_route_action(card, "تستِ پینگ")
         expect(card.locator(".msg")).to_contain_text("در حال")
         page.reload()
@@ -935,13 +964,24 @@ class ResponsivePanel(unittest.TestCase):
         expect(card.locator(".mres")).to_have_count(0)
         page.locator(".op-shortcut:visible").click()
         page.get_by_role("button", name="پایان‌یافته").click()
-        page.locator(".op-link").filter(has_text="تست سرعت").click()
+        if scope == "tunnels":
+            page.get_by_role("button", name="تمِ تیره").click()
+            expect(page.locator("html")).to_have_class("dark")
+        speed_card = page.locator(".op-link").filter(has_text="تست سرعت")
+        ping_card = page.locator(".op-link").filter(has_text="تست پینگ")
+        self.assertEqual(glyph(speed_card.locator(".op-icon")), speed_icon)
+        self.assertEqual(glyph(ping_card.locator(".op-icon")), ping_icon)
+        if folder := os.environ.get("TNL_OP_SHOTS"):
+            page.screenshot(path=str(Path(folder) / ("diagnostic-icons-" + scope + ".png")), animations="disabled")
+        speed_card.click()
+        self.assertEqual(glyph(page.locator(".op-page h1")), speed_icon)
         expect(page.locator(".op-rows")).to_contain_text("42 Mbps")
         expect(page.locator(".op-rows")).to_contain_text("21 Mbps")
         page.reload()
         expect(page.locator(".op-rows")).to_contain_text("2 جریانِ آپلود")
         page.get_by_role("button", name="همهٔ عملیات").click()
-        page.locator(".op-link").filter(has_text="تست پینگ").click()
+        ping_card.click()
+        self.assertEqual(glyph(page.locator(".op-page h1")), ping_icon)
         expect(page.locator(".op-rows")).to_contain_text("SHATEL")
         expect(page.locator(".op-rows")).to_contain_text("91ms")
         expect(page.locator(".op-rows")).to_contain_text("DE01")

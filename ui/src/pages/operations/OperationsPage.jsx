@@ -7,7 +7,7 @@ import { apiGet } from '../../lib/api.js'
 import { readError } from '../../lib/errors.js'
 import { fmtClock, fmtDay, formatNumber } from '../../lib/num.js'
 import { getLS } from '../../lib/storage.js'
-import { useOperations, operationTitle } from '../../state/Operations.jsx'
+import { useOperations, operationInfo } from '../../state/Operations.jsx'
 import { useOpenTransfer } from '../../state/NodeJobs.jsx'
 import { toast } from '../../lib/toast.js'
 import './operations.css'
@@ -15,8 +15,6 @@ import './operations.css'
 const tabs = { run: 'در حال اجرا', wait: 'در صف', done: 'پایان‌یافته' }
 const statuses = { run: 'در حال اجرا', wait: 'در صف', ok: 'موفق', fail: 'ناموفق', skip: 'اجرا نشد', unknown: 'نیاز به بررسی' }
 const units = { nodes: 'نود', core: 'تونل', tunnels: 'تونل', proxies: 'پروکسی', directional: 'مسیر' }
-const icons = { apply: 'tune', revert: 'tune', updateCore: 'cpu', updateAgent: 'deploy', installBatch: 'addNode',
-  install: 'addNode', transfer: 'nodeTransfer', ping: 'probe', speed: 'speed', nodeReset: 'reset', deleteNode: 'trash' }
 
 function badge(job) {
   if (job.attention && !job.ended) return ['wait', 'منتظر انتخاب تونل']
@@ -29,6 +27,7 @@ function badge(job) {
 }
 
 function Summary({ job, detail }) {
+  const { title, icon } = operationInfo(job)
   const [tone, label] = badge(job)
   const done = job.total - job.counts.run - job.counts.wait
   const pct = Math.round(done * 100 / Math.max(1, job.total))
@@ -36,8 +35,8 @@ function Summary({ job, detail }) {
     : job.transferStarted ? 'تونل' : ['routeApply', 'enable', 'disable'].includes(job.action) ? 'نود' : units[job.scope]
   return <>
     <div className="op-heading">
-      {!detail && <span className={'op-icon ' + tone}><Icon name={icons[job.action] || 'queue'} /></span>}
-      <div className="op-grow"><b>{detail ? 'پیشرفت عملیات' : operationTitle(job)}</b>
+      {!detail && <span className={'op-icon ' + tone}><Icon name={icon} /></span>}
+      <div className="op-grow"><b>{detail ? 'پیشرفت عملیات' : title}</b>
         {!detail && <small>{job.target || (formatNumber(job.total) + ' ' + unit)} · شروع {fmtClock(job.created * 1000)}</small>}</div>
       <span className={'op-pill ' + tone}>{label}</span>
     </div>
@@ -47,6 +46,7 @@ function Summary({ job, detail }) {
 }
 
 function TaskDetails({ job, onBack, onNavigate }) {
+  const { title, icon } = operationInfo(job)
   const { control } = useOperations()
   const resume = useOpenTransfer()
   const [filter, setFilter] = useState('')
@@ -69,7 +69,7 @@ function TaskDetails({ job, onBack, onNavigate }) {
   }
   return <section className="op-page">
     <button className="op-back" onClick={onBack}><Icon name="back" />همهٔ عملیات</button>
-    <h1><Icon name={icons[job.action] || 'queue'} />{operationTitle(job)}</h1>
+    <h1><Icon name={icon} />{title}</h1>
     <div className="card op-card"><Summary job={job} detail />
       <div className="op-counts">{['ok', 'run', 'wait', 'fail', 'skip', 'unknown'].filter(key => job.counts[key] || key === 'ok').map(key =>
         <span key={key} className={'op-state ' + key}>{formatNumber(job.counts[key])} {statuses[key]}</span>)}</div>
