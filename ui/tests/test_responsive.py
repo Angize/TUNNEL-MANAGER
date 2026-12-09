@@ -127,6 +127,82 @@ class ResponsivePanel(unittest.TestCase):
                 req.fulfill(status=404 if e.code == "operation_not_found" else 400, json={"error": str(e)})
         self.page.route("**/api/operation*", serve)
         return h
+
+    def swipe_tab(self, page, pager, direction, preview=None):
+        box = pager.bounding_box()
+        y = max(120, min(page.viewport_size["height"] - 150, box["y"] + 90))
+        self.assertTrue(pager.evaluate("""(el,y) => document.elementFromPoint(innerWidth / 2,y)?.closest('.lpager') === el""", y))
+        start, end = (48, 340) if direction > 0 else (340, 48)
+        cdp = page.context.new_cdp_session(page)
+        try:
+            for i in range(13):
+                cdp.send("Input.dispatchTouchEvent", dict(type="touchStart" if i == 0 else "touchMove",
+                         touchPoints=[dict(x=start + (end - start) * i / 12, y=y)]))
+            if preview is not None:
+                self.assertTrue(preview.evaluate("""el => {
+                    const b = el.getBoundingClientRect()
+                    return Math.min(b.right, innerWidth) - Math.max(b.left, 0) > innerWidth / 2 && el.childElementCount > 0
+                }"""))
+            cdp.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+        finally:
+            cdp.detach()
+
+    def expect_swipe_tab(self, page, pager, index, route):
+        page.wait_for_function("""([selector, i, route]) => {
+            const box = document.querySelector(selector)
+            return box && Math.abs(Math.abs(box.scrollLeft) - i * box.clientWidth) < 2
+                && !box.children[i].inert && location.hash === '#page=' + route
+        }""", arg=[pager, index, route], timeout=4000)
+
+    def test_mobile_swipe_at_both_cdn_edges_selects_the_adjacent_settings_tab(self):
+        outer = ".lpager:not(.nested)"
+        inner = ".lpager.nested"
+        for native_end in (True, False):
+            with self.subTest(native_end=native_end), self.browser.new_context(
+                viewport={"width": 393, "height": 785}, is_mobile=True, has_touch=True
+            ) as ctx:
+                if not native_end:
+                    ctx.add_init_script("delete window.onscrollend")
+                page = ctx.new_page()
+                page.route(ORIGIN + "**", self.serve)
+                page.goto(ORIGIN + "#page=set-cdn")
+                public = page.locator(inner)
+                main = page.locator(outer)
+                self.expect_swipe_tab(page, outer, 1, "set-cdn")
+                self.assertEqual(page.evaluate("'onscrollend' in window"), native_end)
+                initial_history = page.evaluate("history.length")
+                self.swipe_tab(page, public, -1, main.locator(":scope > section").first)
+                self.expect_swipe_tab(page, outer, 0, "set-api")
+                self.swipe_tab(page, main, 1)
+                self.expect_swipe_tab(page, outer, 1, "set-cdn")
+                self.swipe_tab(page, public, 1)
+                self.expect_swipe_tab(page, inner, 1, "set-cdn")
+                self.expect_swipe_tab(page, outer, 1, "set-cdn")
+                self.swipe_tab(page, public, 1)
+                self.expect_swipe_tab(page, outer, 2, "set-upkeep")
+                self.assertEqual(page.evaluate("history.length"), initial_history + 3)
+                page.go_back()
+                self.expect_swipe_tab(page, outer, 1, "set-cdn")
+                self.expect_swipe_tab(page, inner, 1, "set-cdn")
+                self.swipe_tab(page, public, -1)
+                self.expect_swipe_tab(page, inner, 0, "set-cdn")
+                self.expect_swipe_tab(page, outer, 1, "set-cdn")
+
+    def test_mobile_swipes_select_tabs_in_both_directions_on_nodes_and_tunnels(self):
+        outer = ".lpager:not(.nested)"
+        with self.browser.new_context(viewport={"width": 393, "height": 785}, is_mobile=True, has_touch=True) as ctx:
+            page = ctx.new_page()
+            page.route(ORIGIN + "**", self.serve)
+            for tabs in (("nodes", "proxies"), ("tunnels", "core", "portfw", "directional")):
+                page.goto(ORIGIN + "#page=" + tabs[0])
+                self.expect_swipe_tab(page, outer, 0, tabs[0])
+                for i in range(1, len(tabs)):
+                    self.swipe_tab(page, page.locator(outer), 1)
+                    self.expect_swipe_tab(page, outer, i, tabs[i])
+                for i in range(len(tabs) - 2, -1, -1):
+                    self.swipe_tab(page, page.locator(outer), -1)
+                    self.expect_swipe_tab(page, outer, i, tabs[i])
+
     def test_switching_shorter_settings_tabs_preserves_vertical_scroll(self):
         for motion in ("no-preference", "reduce"):
             with self.subTest(motion=motion), self.browser.new_context(

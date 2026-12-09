@@ -139,6 +139,10 @@
   scroll-snap-stop: always;
 }
 
+.lpane[inert] > .skc::after {
+  animation: none;
+}
+
 body.reord-on .lpager {
   overflow-x: hidden;
 }
