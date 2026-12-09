@@ -139,6 +139,15 @@
   scroll-snap-stop: always;
 }
 
+.lpager[data-deep] > .lpane[inert] {
+  translate: 0 clamp(0px, calc(var(--tab-depth) + 100vh - 100%), var(--tab-depth));
+}
+
+.lpager[data-deep] > .lpane:not([inert]):has(> .skz, > .stpage > .skz:first-child, > .flist > [role='status']) {
+  padding-block-start: var(--tab-depth);
+  min-height: calc(var(--tab-depth) + 50vh);
+}
+
 .lpane[inert] > .skc::after {
   animation: none;
 }

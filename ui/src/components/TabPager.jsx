@@ -21,6 +21,14 @@ function pageTop(el) {
   return top
 }
 
+function placePreview(el, top = pageTop(el)) {
+  const depth = Math.max(0, Math.ceil(window.scrollY - top))
+  const value = depth + 'px'
+  if (el.style.getPropertyValue('--tab-depth') === value) return
+  el.toggleAttribute('data-deep', depth > 0)
+  el.style.setProperty('--tab-depth', value)
+}
+
 export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, active = true }) {
   const { counts } = useSummary()
   const index = Math.max(0, kinds.findIndex((k) => k.id === kind))
@@ -77,10 +85,11 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
     const el = pager.current
     const pane = panes.current[indexRef.current]
     if (!el || !pane) return
+    const top = pageTop(el)
+    placePreview(el, top)
     const height = pane.offsetHeight
     let floor = 0
     if (!nested) {
-      const top = pageTop(el)
       const innerPager = pane.querySelector('.lpager.nested')
       const header = innerPager ? pageTop(innerPager) : top
       const viewport = window.innerHeight
@@ -131,13 +140,16 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
       if (!HAS_SCROLLEND) later()
     }
     const down = e => {
+      placePreview(el)
       clearTimeout(timer)
       origin = e.touches[0]
       endedDuringTouch = false
       gesture.current = false
     }
     const wheel = e => {
-      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) gesture.current = true
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) && !e.shiftKey) return
+      if (!gesture.current) placePreview(el)
+      gesture.current = true
     }
     const up = (e) => {
       if (e.touches.length) return
