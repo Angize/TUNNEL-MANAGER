@@ -2197,6 +2197,9 @@ class ResponsivePanel(unittest.TestCase):
     def test_settings_save_only_the_selected_scope_and_preserve_the_other_draft(self):
         page = self.page
         saved = self.data["settings"].copy()
+        tuning = dict(saved["tuning"], dead_retest_secs=75, suspect_backoff=[61, 90, 125])
+        saved["tuning"] = tuning
+        page.route("**/api/settings", lambda route: route.fulfill(json=saved))
         posted = []
         def save(route):
             body = route.request.post_data_json
@@ -2228,6 +2231,7 @@ class ResponsivePanel(unittest.TestCase):
         expect(bar).to_have_count(0)
         self.assertEqual(len(posted), 2)
         self.assertNotIn("api_external", posted[1])
+        self.assertEqual(posted[1]["tuning"], tuning)
 
     def test_logs_advance_the_cursor_only_after_success_and_never_rewind_it(self):
         page = self.page

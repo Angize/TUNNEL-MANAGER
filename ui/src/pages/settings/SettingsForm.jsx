@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { FIELDS, collectTuning, formErrors, secondsToMinutes } from './tuning.js'
+import { FIELDS, collectTuning, formErrors } from './tuning.js'
 import { T, TF } from '../../i18n/fa.js'
 import { apiGet, apiPost } from '../../lib/api.js'
 import { postError, readError } from '../../lib/errors.js'
@@ -51,8 +51,8 @@ export function SettingsFormProvider({ tabs, children }) {
       window: String(s.uptime_window),
       probeMin: String(tuning.probe_min_pct),
       revive: tuning.ladder_revive.join(', '),
-      suspect: tuning.suspect_backoff.map((x) => secondsToMinutes(x)).join(', '),
-      deadRetest: String(secondsToMinutes(tuning.dead_retest_secs)),
+      suspect: tuning.suspect_backoff.join(', '),
+      deadRetest: String(tuning.dead_retest_secs),
       sockBuf: String(tuning.sock_buf_mb),
       tcpBuf: String(tuning.tcp_buf_mb),
     }

@@ -2,7 +2,7 @@ import Modal from '../../components/Modal.jsx'
 import Icon from '../../components/Icon.jsx'
 import RichText from '../../components/RichText.jsx'
 import { modeLabel } from './ModePicker.jsx'
-import { FIELDS, secondsToMinutes } from './tuning.js'
+import { FIELDS } from './tuning.js'
 import { T, TF } from '../../i18n/fa.js'
 
 const COUNTS = [
@@ -59,8 +59,6 @@ function shown(key, v) {
   if (key === 'agent_delivery' || key === 'core_delivery') return DELIVERY[v] ? T(DELIVERY[v]) : String(v)
   if (key === 'uptime_window') return T('h' + v)
   if (key === 'log_hidden') return v.length ? TF('bk_kinds', { n: v.length }) : T('bk_none')
-  if (key === 'tuning.suspect_backoff') return v.map(secondsToMinutes).join('، ')
-  if (key === 'tuning.dead_retest_secs') return String(secondsToMinutes(v))
   if (typeof v === 'boolean') return T(v ? 'bk_on' : 'bk_off')
   if (Array.isArray(v)) return v.join('، ')
   return String(v)
