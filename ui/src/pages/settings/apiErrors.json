@@ -1555,7 +1555,7 @@
    [
     400,
     "subnet_on_iface",
-    "node '…' already has … on interface '…', which overlaps subnet '…'. Linux allows it, but that range gets two routes and traffic can leave through that interface while the tunnel shows green. Pick another range or remove that address from '…'."
+    "network … on interface '…' of node '…' overlaps tunnel subnet …"
    ],
    [
     400,
@@ -2436,7 +2436,7 @@
    [
     400,
     "subnet_on_iface",
-    "node '…' already has … on interface '…', which overlaps subnet '…'. Linux allows it, but that range gets two routes and traffic can leave through that interface while the tunnel shows green. Pick another range or remove that address from '…'."
+    "network … on interface '…' of node '…' overlaps tunnel subnet …"
    ],
    [
     400,
@@ -3835,7 +3835,7 @@
    [
     400,
     "subnet_on_iface",
-    "node '…' already has … on interface '…', which overlaps subnet '…'. Linux allows it, but that range gets two routes and traffic can leave through that interface while the tunnel shows green. Pick another range or remove that address from '…'."
+    "network … on interface '…' of node '…' overlaps tunnel subnet …"
    ],
    [
     400,

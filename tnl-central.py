@@ -10839,18 +10839,13 @@ def _guard_addr_on_another_iface(pa, pb, A, B, subnet, skip_ifaces):
                 continue
             for ip in ips:
                 try:
-                    addr = ipaddress.ip_address(str(ip).split("/")[0])
+                    addr = ipaddress.ip_network(ip, strict=False)
                 except ValueError:
                     continue
-                if addr.version == want.version and addr in want:
+                if want.overlaps(addr):
                     raise Bad("subnet_on_iface",
-                              "نودِ «{0}» همین حالا {1} را روی کارتِ «{2}» دارد و با سابنتِ "
-                              "«{3}» هم‌پوشانی می‌کند. لینوکس این را رد نمی‌کند، ولی مسیرِ آن بازه دوتا "
-                              "می‌شود و ترافیک می‌تواند از همان کارت برود در حالی که تونل سبز نشان داده "
-                              "می‌شود. بازهٔ دیگری انتخاب کن یا آن آدرس را از «{2}» بردار.",
-                              "node '{0}' already has {1} on interface '{2}', which overlaps subnet '{3}'. Linux "
-                              "allows it, but that range gets two routes and traffic can leave through that "
-                              "interface while the tunnel shows green. Pick another range or remove that address from '{2}'.",
+                              "شبکهٔ {1} روی کارت «{2}» نود «{0}» با شبکهٔ تونل {3} هم‌پوشانی دارد. بازهٔ دیگری انتخاب کن.",
+                              "network {1} on interface '{2}' of node '{0}' overlaps tunnel subnet {3}",
                               node["name"], addr, iface, subnet)
 
 
