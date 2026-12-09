@@ -20,7 +20,7 @@ sys.path.insert(0, str(UI.parent))
 from test_operations import OperationHarness, p
 DIST = Path(os.environ.get("TNL_TEST_DIST", UI / "dist"))
 ORIGIN = "http://panel.test/"
-RECEIVER_BUFFER_HINT = "۸ تا ۵۱۲ کیلوبایت برای محاسبهٔ ظرفیت بافر گیرنده."
+RECEIVER_BUFFER_HINT = "از 43 کیلوبایت به بالا، بافر گیرنده از ۴ میبی‌بایت بزرگ‌تر می‌شود."
 
 
 class ResponsivePanel(unittest.TestCase):
@@ -1655,6 +1655,11 @@ class ResponsivePanel(unittest.TestCase):
         batch = editor.get_by_label(re.compile("مبنای بافر گیرنده"))
         streams = editor.get_by_label(re.compile("تعداد جریان‌های پایه"))
         expect(batch).to_have_accessible_description(RECEIVER_BUFFER_HINT)
+        workers = editor.get_by_label(re.compile("کارگرِ آپلود"))
+        workers.fill("4")
+        expect(batch).to_have_count(0)
+        workers.fill("8")
+        expect(batch).to_have_accessible_description(re.compile("از 257 کیلوبایت"))
         expect(streams).to_have_accessible_description(re.compile("چهار جریان.*خودکار"))
         batch.fill("32")
         streams.fill("3")
@@ -1710,7 +1715,9 @@ class ResponsivePanel(unittest.TestCase):
         up_method.get_by_role("radio", name="تکه‌ای و موازی").press("Space")
         expect(up_method.get_by_role("radio", name="تکه‌ای و موازی")).to_be_checked()
         expect(editor.get_by_label(re.compile("مبنای بافر گیرنده"))).to_have_accessible_description(RECEIVER_BUFFER_HINT)
-        expect(editor.get_by_label(re.compile("کارگرِ آپلود"))).to_have_value("8" if carrier == "http" else "48")
+        expect(editor.get_by_label(re.compile("کارگرِ آپلود"))).to_have_value("48")
+        editor.get_by_label(re.compile("کارگرِ آپلود")).fill("4")
+        expect(editor.get_by_label(re.compile("مبنای بافر گیرنده"))).to_have_count(0)
         if carrier != "ws":
             expect(editor.get_by_label(re.compile("تعداد جریان‌های پایه"))).to_have_accessible_description(re.compile("چهار جریان.*خودکار"))
         down.get_by_role("radio", name="مستقیم").click()
@@ -1726,6 +1733,8 @@ class ResponsivePanel(unittest.TestCase):
         with self.page.expect_request("**/api/edit-link"):
             editor.locator(".mfoot .primary").click()
         body, = posted
+        self.assertEqual(body["http_up_workers"], 4)
+        self.assertNotIn("http_up_batch_kb", body)
         self.assertEqual((body["cdn_uplink"], body["cdn_downlink"], body.get("ech", False)),
                          ("chunked", "stream", ech))
 
