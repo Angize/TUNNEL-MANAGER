@@ -1,4 +1,179 @@
 {
+ "directional": {
+  "req": null,
+  "q": null,
+  "ok": {
+   "code": 200,
+   "ok": true,
+   "routes": [],
+   "paths": [],
+   "nodes": []
+  }
+ },
+ "directional-set": {
+  "req": {
+   "id": "b486ffa35c33",
+   "ingress": "a271887265ae",
+   "up": "ac7cbf22005f",
+   "down": "d399466cbc61",
+   "pins": {
+    "up": "8a9c093f12c1bf86fbe4204c",
+    "down": "81aeec61e6771018d26ac9f5"
+   }
+  },
+  "q": null,
+  "ok": {
+   "code": 200,
+   "ok": true
+  }
+ },
+ "directional-action": {
+  "req": {
+   "id": "b486ffa35c33",
+   "revision": "1234567890abcdef",
+   "action": "enable"
+  },
+  "q": null,
+  "ok": {
+   "code": 200,
+   "ok": true
+  }
+ },
+ "directional-check": {
+  "req": {
+   "id": "b486ffa35c33",
+   "revision": "1234567890abcdef"
+  },
+  "q": null,
+  "ok": {
+   "code": 200,
+   "ok": true,
+   "received": 20,
+   "sent": 20,
+   "rtt_ms": 72
+  }
+ },
+ "directional-speed": {
+  "req": {
+   "id": "b486ffa35c33",
+   "revision": "1234567890abcdef"
+  },
+  "q": null,
+  "ok": {
+   "code": 200,
+   "ok": true,
+   "from": "N2",
+   "to": "N1",
+   "secs": 8,
+   "up_streams": 8,
+   "down_streams": 8,
+   "up_mbit": 654.8,
+   "down_mbit": 639.9
+  }
+ },
+ "transfer-prepare": {
+  "req": {
+   "name": "N1",
+   "ssh_host": "10.77.3.2",
+   "ssh_user": "root",
+   "ssh_pass": "********",
+   "source": "a271887265ae"
+  },
+  "q": null,
+  "ok": {
+   "code": 200,
+   "ok": true,
+   "job": "a3f6789afd46"
+  }
+ },
+ "transfer-run": {
+  "req": {
+   "job": "a3f6789afd46",
+   "links": [
+    "b486ffa35c33"
+   ],
+   "clean": false
+  },
+  "q": null,
+  "ok": {
+   "code": 200,
+   "ok": true
+  }
+ },
+ "operations": {
+  "req": null,
+  "q": null,
+  "ok": {
+   "code": 200,
+   "ok": true,
+   "jobs": [],
+   "latest": {},
+   "tuning": {},
+   "version": "c0ffee:0"
+  }
+ },
+ "operation-start": {
+  "req": {
+   "id": "640420499c8d4b0d8cbb102b54be1ef6",
+   "scope": "nodes",
+   "action": "ping",
+   "ids": [
+    "a271887265ae"
+   ]
+  },
+  "q": null,
+  "ok": {
+   "code": 200,
+   "ok": true,
+   "job": {
+    "id": "640420499c8d4b0d8cbb102b54be1ef6",
+    "scope": "nodes",
+    "action": "ping",
+    "revision": "",
+    "created": 1794000000,
+    "ended": 0,
+    "stopped": false,
+    "controls": [
+     "stop"
+    ],
+    "bulk": false,
+    "state": "wait",
+    "counts": {
+     "wait": 1,
+     "run": 0,
+     "ok": 0,
+     "fail": 0,
+     "skip": 0,
+     "unknown": 0
+    },
+    "current": "",
+    "total": 1,
+    "names": [
+     "N1"
+    ]
+   }
+  }
+ },
+ "operation-control": {
+  "req": {
+   "id": "640420499c8d4b0d8cbb102b54be1ef6",
+   "command": "stop"
+  },
+  "q": null,
+  "ok": {
+   "code": 200,
+   "ok": true
+  }
+ },
+ "operations-clear": {
+  "req": {},
+  "q": null,
+  "ok": {
+   "code": 200,
+   "ok": true,
+   "cleared": 3
+  }
+ },
  "summary": {
   "req": null,
   "q": null,
@@ -582,7 +757,7 @@
      "GET",
      "… 1 more"
     ],
-    "… 92 more"
+    "… 103 more"
    ],
    "enums": {
     "ciphers": [
