@@ -109,12 +109,9 @@
   overflow-x: auto;
   overflow-y: hidden;
   scroll-snap-type: x mandatory;
+  overflow-anchor: none;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
-}
-
-.lpager.glide {
-  transition: height .3s cubic-bezier(.2, .8, .2, 1);
 }
 
 .lpager::-webkit-scrollbar {

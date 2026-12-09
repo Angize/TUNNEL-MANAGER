@@ -3,30 +3,11 @@ import PageHead from './PageHead.jsx'
 import { T } from '../i18n/fa.js'
 import { num } from '../lib/num.js'
 import { useSummary } from '../state/SummaryContext.jsx'
-import { EASE_OUT, reducedMotion } from '../lib/motion.js'
-import { CASCADE, onScreen, stepFor } from '../lib/riseIn.js'
+import { reducedMotion } from '../lib/motion.js'
 import './tabpager.css'
 
 const SETTLE_MS = 120
-const TRAIL_PX = 30
-const TRAIL_MS = 340
-const TRAIL_STEP_MS = 40
-const TRAIL_SPAN_MS = 280
 const HAS_SCROLLEND = typeof window !== 'undefined' && 'onscrollend' in window
-
-function trail(pane, dir) {
-  if (!pane) return
-  const cards = [...pane.querySelectorAll(CASCADE)].filter(onScreen)
-  const step = stepFor(cards.length, TRAIL_STEP_MS, TRAIL_SPAN_MS)
-  cards.forEach((el, i) => {
-    el.animate([{ transform: 'translateX(' + TRAIL_PX * dir + 'px)' }, { transform: 'none' }], {
-      duration: TRAIL_MS,
-      delay: 80 + i * step,
-      easing: EASE_OUT,
-      fill: 'backwards',
-    })
-  })
-}
 
 function slide(el, left, smooth) {
   if (smooth && !reducedMotion()) el.scrollTo({ left, behavior: 'smooth' })
@@ -51,12 +32,10 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
   const visited = useRef(new Set())
   if (active) visited.current.add(kind)
   const placed = useRef(false)
-  const sized = useRef(false)
   const settle = useRef(0)
   const touching = useRef(false)
   const lit = useRef(-1)
   const indexRef = useRef(index)
-  const shown = useRef(index)
 
   indexRef.current = index
 
@@ -94,13 +73,19 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
     return (rtl ? -1 : 1) * i * width
   }, [])
 
-  const fit = useCallback((glide) => {
+  const fit = useCallback(() => {
     const el = pager.current
     const pane = panes.current[indexRef.current]
     if (!el || !pane) return
-    const next = (nested ? pane.offsetHeight : Math.max(pane.offsetHeight, Math.floor(window.innerHeight - pageTop(el)))) + 'px'
+    let floor = 0
+    if (!nested) {
+      const top = pageTop(el)
+      const innerPager = pane.querySelector('.lpager.nested')
+      const anchor = innerPager ? pageTop(innerPager) : top
+      floor = Math.ceil(window.innerHeight + Math.min(window.scrollY, anchor) - top)
+    }
+    const next = Math.max(pane.offsetHeight, floor) + 'px'
     if (el.style.height === next) return
-    el.classList.toggle('glide', glide === true)
     el.style.height = next
   }, [nested])
 
@@ -191,19 +176,15 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
       paint(index)
     } else {
       el.scrollTo({ left: goal, behavior: 'smooth' })
-      const rtl = getComputedStyle(el).direction === 'rtl'
-      trail(panes.current[index], (index > shown.current ? 1 : -1) * (rtl ? -1 : 1))
     }
-    shown.current = index
     placed.current = true
   }, [index, paint, target])
 
   useLayoutEffect(() => {
-    fit(sized.current)
-    sized.current = true
+    fit()
     const pane = panes.current[index]
     if (!pane || typeof ResizeObserver === 'undefined') return undefined
-    const observer = new ResizeObserver(() => fit(false))
+    const observer = new ResizeObserver(fit)
     observer.observe(pane)
     if (sub.current) observer.observe(sub.current)
     return () => observer.disconnect()
