@@ -20,7 +20,7 @@ sys.path.insert(0, str(UI.parent))
 from test_operations import OperationHarness, p
 DIST = Path(os.environ.get("TNL_TEST_DIST", UI / "dist"))
 ORIGIN = "http://panel.test/"
-RECEIVER_BUFFER_HINT = "مقداری بین ۸ تا ۵۱۲ کیلوبایت وارد کنید. هسته ظرفیت بافر گیرنده را با این مقدار و تعداد کارگرهای آپلود محاسبه می‌کند."
+RECEIVER_BUFFER_HINT = "۸ تا ۵۱۲ کیلوبایت برای محاسبهٔ ظرفیت بافر گیرنده."
 
 
 class ResponsivePanel(unittest.TestCase):
