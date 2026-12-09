@@ -20,6 +20,7 @@ sys.path.insert(0, str(UI.parent))
 from test_operations import OperationHarness, p
 DIST = Path(os.environ.get("TNL_TEST_DIST", UI / "dist"))
 ORIGIN = "http://panel.test/"
+RECEIVER_BUFFER_HINT = "مقداری بین ۸ تا ۵۱۲ کیلوبایت وارد کنید. هسته ظرفیت بافر گیرنده را با این مقدار و تعداد کارگرهای آپلود محاسبه می‌کند."
 
 
 class ResponsivePanel(unittest.TestCase):
@@ -1616,7 +1617,7 @@ class ResponsivePanel(unittest.TestCase):
             card.get_by_role("radio", name="تکه‌ای و موازی").click()
         batch = editor.get_by_label(re.compile("مبنای بافر گیرنده"))
         streams = editor.get_by_label(re.compile("تعداد جریان‌های پایه"))
-        expect(batch).to_have_accessible_description(re.compile("۸ کیلوبایت"))
+        expect(batch).to_have_accessible_description(RECEIVER_BUFFER_HINT)
         expect(streams).to_have_accessible_description(re.compile("چهار جریان.*خودکار"))
         batch.fill("32")
         streams.fill("3")
@@ -1671,7 +1672,7 @@ class ResponsivePanel(unittest.TestCase):
         up.get_by_role("radio", name="CDN").click()
         up_method.get_by_role("radio", name="تکه‌ای و موازی").press("Space")
         expect(up_method.get_by_role("radio", name="تکه‌ای و موازی")).to_be_checked()
-        expect(editor.get_by_label(re.compile("مبنای بافر گیرنده"))).to_have_accessible_description(re.compile("۸ کیلوبایت"))
+        expect(editor.get_by_label(re.compile("مبنای بافر گیرنده"))).to_have_accessible_description(RECEIVER_BUFFER_HINT)
         expect(editor.get_by_label(re.compile("کارگرِ آپلود"))).to_have_value("8" if carrier == "http" else "48")
         if carrier != "ws":
             expect(editor.get_by_label(re.compile("تعداد جریان‌های پایه"))).to_have_accessible_description(re.compile("چهار جریان.*خودکار"))
