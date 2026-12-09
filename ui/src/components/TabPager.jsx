@@ -77,14 +77,17 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
     const el = pager.current
     const pane = panes.current[indexRef.current]
     if (!el || !pane) return
+    const height = pane.offsetHeight
     let floor = 0
     if (!nested) {
       const top = pageTop(el)
       const innerPager = pane.querySelector('.lpager.nested')
-      const anchor = innerPager ? pageTop(innerPager) : top
-      floor = Math.ceil(window.innerHeight + Math.min(window.scrollY, anchor) - top)
+      const header = innerPager ? pageTop(innerPager) : top
+      const viewport = window.innerHeight
+      const lastAnchor = Math.max(header, top + height - viewport / 2)
+      floor = Math.ceil(viewport + Math.min(window.scrollY, lastAnchor) - top)
     }
-    const next = Math.max(pane.offsetHeight, floor) + 'px'
+    const next = Math.max(height, floor) + 'px'
     if (el.style.height === next) return
     el.style.height = next
   }, [nested])
