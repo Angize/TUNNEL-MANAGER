@@ -1,4 +1,332 @@
 {
+ "directional": {},
+ "directional-set": {
+  "bad": [
+   [
+    400,
+    "direction_id",
+    "شناسهٔ مسیر معتبر نیست."
+   ],
+   [
+    400,
+    "direction_stale",
+    "مسیر هم‌زمان تغییر کرده است. فهرست را تازه کنید."
+   ],
+   [
+    400,
+    "direction_mtu",
+    "اندازهٔ بسته باید بین ۵۷۶ و ۹۰۰۰ باشد."
+   ],
+   [
+    400,
+    "direction_pin",
+    "انتخاب مسیرهای آپلود و دانلود را بررسی کنید."
+   ],
+   [
+    400,
+    "direction_overlap",
+    "این شبکهٔ داخلی با یکی از تونل‌ها یا مسیرهای ثبت‌شده هم‌پوشانی دارد."
+   ],
+   [
+    400,
+    "direction_limit",
+    "شماره‌های قابل استفاده برای نام مسیر تمام شده‌اند."
+   ],
+   [
+    400,
+    "direction_subnet",
+    "یک شبکهٔ خصوصی آزاد با پیشوند ۳۰ وارد کنید."
+   ],
+   [
+    400,
+    "direction_path",
+    "مسیر انتخاب‌شده به این نود وصل نیست. تونل و دو سر آن را بررسی کنید."
+   ],
+   [
+    400,
+    "direction_pin",
+    "کریر، نود یا آی‌پی تونل عضو تغییر کرده است. مسیر را بررسی و دوباره ثبت کنید."
+   ],
+   [
+    400,
+    "direction_via",
+    "وقتی دو مسیر به یک نود می‌رسند، تونل رابط لازم نیست."
+   ],
+   [
+    400,
+    "direction_via",
+    "تونل رابط باید دو نود مقابل ورودی را به هم وصل کند."
+   ],
+   [
+    400,
+    "direction_subnet",
+    "بازهٔ خودکار پر شده است. یک شبکهٔ خصوصی آزاد وارد کنید."
+   ]
+  ]
+ },
+ "directional-action": {
+  "bad": [
+   [
+    400,
+    "direction_stale",
+    "مسیر تغییر کرده یا حذف شده است. فهرست را تازه کنید."
+   ],
+   [
+    400,
+    "direction_action",
+    "عملیات مسیر معتبر نیست."
+   ],
+   [
+    400,
+    "direction_paused",
+    "ابتدا مسیر را روشن کنید."
+   ]
+  ]
+ },
+ "directional-check": {
+  "bad": [
+   [
+    400,
+    "direction_stale",
+    "مسیر تغییر کرده یا حذف شده است. فهرست را تازه کنید."
+   ],
+   [
+    400,
+    "direction_paused",
+    "ابتدا مسیر را روشن کنید."
+   ],
+   [
+    400,
+    "direction_not_ready",
+    "برای تست، همهٔ نودهای مسیر باید تنظیمات را تأیید کنند."
+   ],
+   [
+    400,
+    "direction_stale",
+    "مسیر هنگام تست تغییر کرد. تست را دوباره اجرا کنید."
+   ],
+   [
+    400,
+    "direction_probe_failed",
+    "نود ورودی نتوانست تست اتصال این مسیر را اجرا کند."
+   ],
+   [
+    400,
+    "direction_offline",
+    "نود ورودی در دسترس نیست."
+   ],
+   [
+    400,
+    "direction_not_ready",
+    "تنظیمات فعلی مسیر هنوز روی نود ورودی اعمال نشده است."
+   ],
+   [
+    400,
+    "node_not_found",
+    "node not found"
+   ]
+  ]
+ },
+ "directional-speed": {
+  "bad": [
+   [
+    400,
+    "direction_stale",
+    "مسیر تغییر کرده یا حذف شده است. فهرست را تازه کنید."
+   ],
+   [
+    400,
+    "direction_paused",
+    "ابتدا مسیر را روشن کنید."
+   ],
+   [
+    400,
+    "direction_not_ready",
+    "برای تست، همهٔ نودهای مسیر باید تنظیمات را تأیید کنند."
+   ],
+   [
+    400,
+    "direction_stale",
+    "مسیر هنگام تست تغییر کرد. تست را دوباره اجرا کنید."
+   ],
+   [
+    400,
+    "node_not_found",
+    "node not found"
+   ],
+   [
+    400,
+    "speedtest_failed",
+    "node '…' did not start the test receiver: …"
+   ],
+   [
+    400,
+    "speedtest_failed",
+    "node '…' did not run the test: …"
+   ]
+  ]
+ },
+ "transfer-prepare": {
+  "bad": [
+   [
+    400,
+    "bad_agent_port",
+    "invalid agent port"
+   ],
+   [
+    400,
+    "bad_node_host",
+    "enter a valid IPv4 address"
+   ],
+   [
+    400,
+    "bad_node_name",
+    "invalid node name"
+   ],
+   [
+    400,
+    "bad_ssh_port",
+    "invalid SSH port"
+   ],
+   [
+    400,
+    "bad_ssh_user",
+    "invalid SSH user"
+   ],
+   [
+    400,
+    "missing_field",
+    "field '…' is missing"
+   ],
+   [
+    400,
+    "node_host_taken",
+    "a node with IP '…' already exists"
+   ],
+   [
+    400,
+    "node_name_taken",
+    "a node named '…' already exists — pick a unique name"
+   ],
+   [
+    400,
+    "not_ready",
+    "this needs something that is not ready on the panel yet: … — get it in settings and try again"
+   ],
+   [
+    400,
+    "proxy_missing",
+    "no proxy picked — create one under proxies and pick it"
+   ],
+   [
+    400,
+    "proxy_not_found",
+    "the chosen proxy was just deleted — pick another proxy and try again"
+   ],
+   [
+    400,
+    "ssh_auth_missing",
+    "an SSH password or a private key is required"
+   ],
+   [
+    400,
+    "node_not_found",
+    "node not found"
+   ],
+   [
+    400,
+    "transfer_identity",
+    "this address belongs to the source or was registered under another name"
+   ]
+  ]
+ },
+ "transfer-run": {
+  "bad": [
+   [
+    400,
+    "transfer_cleanup",
+    "invalid cleanup option"
+   ],
+   [
+    400,
+    "transfer_not_ready",
+    "inspect the destination again"
+   ],
+   [
+    400,
+    "transfer_selection",
+    "invalid tunnel selection"
+   ],
+   [
+    400,
+    "transfer_submitted",
+    "this transfer was already submitted"
+   ],
+   [
+    400,
+    "missing_field",
+    "field '…' is missing"
+   ]
+  ]
+ },
+ "operations": {
+  "bad": [
+   [
+    400,
+    "operation_not_found",
+    "Operation not found in history."
+   ]
+  ]
+ },
+ "operation-start": {
+  "bad": [
+   [
+    400,
+    "bad_action",
+    "عملیات انتخاب‌شده معتبر نیست."
+   ],
+   [
+    400,
+    "bad_selection",
+    "شناسهٔ عملیات یا فهرست موارد انتخاب‌شده معتبر نیست."
+   ],
+   [
+    400,
+    "operation_cleared",
+    "تاریخچهٔ این عملیات پاک شده است."
+   ],
+   [
+    400,
+    "task_conflict",
+    "این شناسه برای عملیات دیگری ثبت شده است."
+   ],
+   [
+    400,
+    "direction_stale",
+    "مسیر تغییر کرده است. فهرست را تازه کنید."
+   ],
+   [
+    400,
+    "item_not_found",
+    "item not found"
+   ]
+  ]
+ },
+ "operation-control": {
+  "bad": [
+   [
+    400,
+    "invalid_action",
+    "این کار در مرحلهٔ فعلی در دسترس نیست."
+   ],
+   [
+    400,
+    "job_not_running",
+    "this job is no longer running"
+   ]
+  ]
+ },
+ "operations-clear": {},
  "act-cancel": {
   "bad": [
    [

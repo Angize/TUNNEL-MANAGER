@@ -2300,6 +2300,30 @@ class ResponsivePanel(unittest.TestCase):
         expect(tabs.nth(2)).to_have_attribute("aria-pressed", "true")
         self.assertEqual(page.url, destination)
 
+    def test_api_reference_lists_every_registered_endpoint_with_its_access_and_examples(self):
+        self.page.locator(".nav .navi").nth(4).click()
+        self.page.locator(".lseg:not(.nested) button").first.click()
+        self.page.locator(".apcard [role=switch]").click()
+        rows = self.page.locator(".apep")
+        registered = self.data["ui-config"]["api"]
+        expect(rows).to_have_count(len(registered))
+        self.assertCountEqual(self.page.locator(".appath").all_text_contents(), ["/api/" + name for name, _, _ in registered])
+        for name, method, token in registered:
+            if not name.startswith(("operation", "directional", "transfer-")) and name not in ("create-tunnel", "edit-link"):
+                continue
+            with self.subTest(name=name):
+                self.page.locator(".aplist input.search").fill("/api/" + name)
+                row = rows.filter(has=self.page.get_by_text("/api/" + name, exact=True))
+                expect(row.locator(".apm")).to_have_text(method)
+                expect(row.locator(".apdeny")).to_have_count(int(not token))
+                row.locator(".apsum").press("Enter")
+                expect(row.locator(".apbody")).to_be_visible()
+                expect(row.locator(".apjs").last).to_contain_text('"code": 200')
+                if name in ("create-tunnel", "edit-link"):
+                    for param in ("a_raw_down_ip", "b_raw_down_ip", "cdn_uplink", "cdn_downlink"):
+                        expect(row.locator(".aprmh").get_by_text(param, exact=True)).to_have_count(1)
+                row.locator(".apsum").press("Enter")
+
     def test_save_is_reachable_on_long_api_page_after_resizing(self):
         self.page.locator(".nav .navi").nth(4).click()
         self.page.locator(".lseg:not(.nested) button").first.click()
