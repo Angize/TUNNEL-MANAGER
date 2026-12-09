@@ -6456,10 +6456,7 @@ def _workers_field(d, fec_on, cur):
         asked = key in d
         asked_any = asked_any or asked
         if asked:
-            try:
-                n = int(d[key] or 1)
-            except (TypeError, ValueError):
-                raise Bad("bad_workers", "تعدادِ صفِ موازی نامعتبر است", "invalid number of parallel queues")
+            n = _int_or(d[key], Bad("bad_workers", "تعدادِ صفِ موازی باید عدد صحیح باشد", "parallel queues must be a whole number"))
             if not 1 <= n <= CORE_MAX_WORKERS:
                 raise Bad("bad_workers", "تعدادِ صفِ موازی باید بینِ 1 تا {0} باشد",
                           "the number of parallel queues must be from 1 to {0}", CORE_MAX_WORKERS)
@@ -6480,6 +6477,9 @@ def _workers_field(d, fec_on, cur):
 def _fec_fields(d, transport, cur):
     out = {}
     if transport not in DATAGRAM_TRANSPORTS:
+        if d.get("fec") or "fec_data" in d or "fec_parity" in d:
+            raise Bad("bad_fec", "تنظیمات FEC فقط برای UDP و RAW قابل استفاده‌اند.",
+                      "FEC settings are only available for UDP and RAW")
         return out
     fec = bool(d.get("fec")) if ("fec" in d) else bool(cur.get("fec"))
     if not fec:

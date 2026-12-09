@@ -925,6 +925,11 @@
    [
     400,
     "bad_fec",
+    "FEC settings are only available for UDP and RAW"
+   ],
+   [
+    400,
+    "bad_fec",
     "invalid FEC values (data and parity each ≥1, sum ≤255)"
    ],
    [
@@ -1030,7 +1035,7 @@
    [
     400,
     "bad_workers",
-    "invalid number of parallel queues"
+    "parallel queues must be a whole number"
    ],
    [
     400,
@@ -1816,6 +1821,11 @@
    [
     400,
     "bad_fec",
+    "FEC settings are only available for UDP and RAW"
+   ],
+   [
+    400,
+    "bad_fec",
     "invalid FEC values (data and parity each ≥1, sum ≤255)"
    ],
    [
@@ -1921,7 +1931,7 @@
    [
     400,
     "bad_workers",
-    "invalid number of parallel queues"
+    "parallel queues must be a whole number"
    ],
    [
     400,
