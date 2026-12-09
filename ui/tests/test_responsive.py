@@ -127,6 +127,43 @@ class ResponsivePanel(unittest.TestCase):
                 req.fulfill(status=404 if e.code == "operation_not_found" else 400, json={"error": str(e)})
         self.page.route("**/api/operation*", serve)
         return h
+    def test_switching_shorter_settings_tabs_preserves_vertical_scroll(self):
+        for motion in ("no-preference", "reduce"):
+            with self.subTest(motion=motion), self.browser.new_context(
+                viewport={"width": 393, "height": 785}, is_mobile=True, has_touch=True, reduced_motion=motion
+            ) as ctx:
+                page = ctx.new_page()
+                page.route(ORIGIN + "**", self.serve)
+                page.goto(ORIGIN + "#page=set-cdn")
+                tabs = page.locator(".lseg.nested button")
+                expect(tabs.nth(1)).to_be_visible()
+                page.evaluate("document.fonts.ready")
+                page.wait_for_function("document.querySelector('.lpager.nested > .lpane').offsetHeight > 700")
+                page.evaluate("Promise.all(document.querySelector('#view').getAnimations().map(a => a.finished))")
+                page.wait_for_function("document.documentElement.scrollHeight > innerHeight + 100")
+                page.evaluate("window.scrollTo(0, 100)")
+                for i in (1, 0, 1):
+                    tabs.nth(i).tap()
+                    expect(tabs.nth(i)).to_have_attribute("aria-pressed", "true")
+                    page.wait_for_function("""i => Math.abs(Math.abs(document.querySelector('.lpager.nested').scrollLeft)
+                        - document.querySelector('.lpager.nested').clientWidth * i) < 2""", arg=i)
+                    self.assertEqual(page.evaluate("window.scrollY"), 100)
+                main = page.locator(".lseg:not(.nested) button")
+                tabs.nth(0).tap()
+                main.nth(0).tap()
+                expect(main.nth(0)).to_have_attribute("aria-pressed", "true")
+                page.wait_for_function("Math.abs(document.querySelector('.lpager:not(.nested)').scrollLeft) < 2")
+                page.wait_for_function("document.documentElement.scrollHeight >= innerHeight + 550")
+                page.evaluate("window.scrollTo(0, 550)")
+                self.assertEqual(page.evaluate("window.scrollY"), 550)
+                cdp = ctx.new_cdp_session(page)
+                for x in range(45, 346, 25):
+                    cdp.send("Input.dispatchTouchEvent", dict(type="touchStart" if x == 45 else "touchMove",
+                             touchPoints=[dict(x=x, y=380)]))
+                cdp.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+                expect(main.nth(1)).to_have_attribute("aria-pressed", "true")
+                self.assertEqual(page.evaluate("window.scrollY"), 550)
+
     def test_core_bulk_keeps_tunnel_actions_and_sends_the_tunnel_id(self):
         self.resize(390, 844)
         page = self.page
@@ -1230,14 +1267,14 @@ class ResponsivePanel(unittest.TestCase):
         if folder := os.environ.get("TNL_OP_SHOTS"):
             page.screenshot(path=str(Path(folder) / ("diagnostic-icons-" + scope + ".png")), animations="disabled")
         speed_card.click()
-        self.assertEqual(glyph(page.locator(".op-page h1")), speed_icon)
+        self.assertEqual(glyph(page.get_by_role("heading", name="تست سرعت", exact=True)), speed_icon)
         expect(page.locator(".op-rows")).to_contain_text("42 Mbps")
         expect(page.locator(".op-rows")).to_contain_text("21 Mbps")
         page.reload()
         expect(page.locator(".op-rows")).to_contain_text("2 جریانِ آپلود")
         page.get_by_role("button", name="همهٔ عملیات").click()
         ping_card.click()
-        self.assertEqual(glyph(page.locator(".op-page h1")), ping_icon)
+        self.assertEqual(glyph(page.get_by_role("heading", name="تست پینگ", exact=True)), ping_icon)
         expect(page.locator(".op-rows")).to_contain_text("SHATEL")
         expect(page.locator(".op-rows")).to_contain_text("91ms")
         expect(page.locator(".op-rows")).to_contain_text("DE01")
