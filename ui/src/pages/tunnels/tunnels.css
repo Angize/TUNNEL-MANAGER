@@ -412,3 +412,8 @@
   min-height: 44px;
   line-height: 1.5;
 }
+
+.tunnel-list > .acc:not(.open) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 46px;
+}

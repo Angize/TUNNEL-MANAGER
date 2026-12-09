@@ -21,7 +21,7 @@ import useBulk from '../../lib/useBulk.js'
 import { BulkBar, BulkButton, BulkProgress, BulkSheet } from '../../components/Bulk.jsx'
 import useCardReorder from '../../lib/useCardReorder.js'
 import { listBusy, reorderMode } from '../../lib/reorder.js'
-import useCardList from '../../lib/useCardList.js'
+import { TunnelRow, useTunnelCardList } from './TunnelRows.jsx'
 import { splitBuilds } from '../../lib/builds.js'
 import { useActs } from '../../state/ActsContext.jsx'
 import './tunnels.css'
@@ -90,10 +90,12 @@ export default function TunnelsPage({ active }) {
   const ordered = order.map((id) => byId.get(id)).filter(Boolean)
   const builds = splitBuilds(pending, ordered)
   const listBox = useRef(null)
-  useCardList(
+  const waiting = useTunnelCardList(
     listBox,
     list === null ? null : [...builds.shown.map((l) => l.id), ...builds.cards.map((a) => 'pend_' + a.key)],
+    builds.shown.length,
     query,
+    active,
     { hold: reorderMode() || listBusy(), slides: (key) => !key.startsWith('pend_') }
   )
   const bulk = useBulk({ scope: 'tunnels', list: list === null ? null : ordered, command: 'tunnels:checkall' })
@@ -125,20 +127,20 @@ export default function TunnelsPage({ active }) {
           <SkelHeads n={skel} />
         </SkelZone>
       )}
-      <div ref={listBox} className="flist">
+      <div ref={listBox} className="flist tunnel-list" aria-busy={!!waiting}>
         {list === null ? null : builds.shown.length || builds.cards.length ? (
           <>
             {builds.shown.map((link) => (
-              <TunnelCard
-                key={link.id}
-                link={link}
-                act={actFor(link.id)}
-                onEdit={setEditing}
-                onReload={afterAction}
-                onTag={setTag}
-
-                sel={bulk.selecting ? { picked: bulk.picked.has(link.id), pick: bulk.pick } : null}
-              />
+              <TunnelRow key={link.id} waiting={waiting} link={link}>
+                <TunnelCard
+                  link={link}
+                  act={actFor(link.id)}
+                  onEdit={setEditing}
+                  onReload={afterAction}
+                  onTag={setTag}
+                  sel={bulk.selecting ? { picked: bulk.picked.has(link.id), pick: bulk.pick } : null}
+                />
+              </TunnelRow>
             ))}
             {builds.cards.map((act) => (
               <PendingCard key={'pend_' + act.key} act={act} />
