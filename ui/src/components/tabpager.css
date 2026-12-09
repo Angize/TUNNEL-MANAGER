@@ -143,13 +143,9 @@
   translate: 0 clamp(0px, calc(var(--tab-depth) + 100vh - 100%), var(--tab-depth));
 }
 
-.lpager[data-deep] > .lpane:not([inert]):has(> .skz, > .stpage > .skz:first-child, > .flist > [role='status']) {
+.lpager[data-deep] > .lpane:not([inert]):has(> .tab-loading, > .skz, > .stpage > .skz:first-child) {
   padding-block-start: var(--tab-depth);
   min-height: calc(var(--tab-depth) + 50vh);
-}
-
-.lpane[inert] > .skc::after {
-  animation: none;
 }
 
 body.reord-on .lpager {

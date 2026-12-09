@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import PageHead from './PageHead.jsx'
-import { SkelBlocks } from './Skeleton.jsx'
+import TabLoading from './TabLoading.jsx'
 import { T } from '../i18n/fa.js'
 import { num } from '../lib/num.js'
 import { useSummary } from '../state/SummaryContext.jsx'
@@ -276,7 +276,7 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
             }}
             inert={i !== index}
           >
-            {visited.current.has(k.id) ? <k.Page active={active && i === index} /> : <SkelBlocks rows={[2, 2]} />}
+            {visited.current.has(k.id) ? <k.Page active={active && i === index} /> : <TabLoading />}
           </section>
         ))}
       </div>

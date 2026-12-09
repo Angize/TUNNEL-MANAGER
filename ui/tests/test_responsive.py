@@ -128,7 +128,7 @@ class ResponsivePanel(unittest.TestCase):
         self.page.route("**/api/operation*", serve)
         return h
 
-    def swipe_tab(self, page, pager, direction, preview=None):
+    def swipe_tab(self, page, pager, direction, preview=None, during_swipe=None):
         box = pager.bounding_box()
         y = max(120, min(page.viewport_size["height"] - 150, box["y"] + 90))
         self.assertTrue(pager.evaluate("""(el,y) => document.elementFromPoint(innerWidth / 2,y)?.closest('.lpager') === el""", y))
@@ -147,6 +147,8 @@ class ResponsivePanel(unittest.TestCase):
                             return Math.min(r.bottom, innerHeight) - Math.max(0, r.top) > 40
                         })
                 }"""))
+            if during_swipe is not None:
+                during_swipe()
             cdp.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
         finally:
             cdp.detach()
@@ -157,6 +159,50 @@ class ResponsivePanel(unittest.TestCase):
             return box && Math.abs(Math.abs(box.scrollLeft) - i * box.clientWidth) < 2
                 && !box.children[i].inert && location.hash === '#page=' + route
         }""", arg=[pager, index, route], timeout=4000)
+
+    def test_swipe_shows_a_visible_loading_indicator_until_the_list_resolves(self):
+        with self.browser.new_context(viewport={"width": 393, "height": 785}, is_mobile=True, has_touch=True) as ctx:
+            page = ctx.new_page()
+            page.route(ORIGIN + "**", self.serve)
+            pending = []
+            page.route("**/api/portfw-list*", lambda r: pending.append(r))
+            page.goto(ORIGIN + "#page=core")
+            self.expect_swipe_tab(page, ".lpager", 1, "core")
+            pager = page.locator(".lpager")
+            expect(pager.locator(":scope > section").nth(1).locator(".card.empty")).to_be_visible()
+            page.evaluate("document.fonts.ready")
+            page.evaluate("Promise.all(document.querySelector('#view').getAnimations().map(a => a.finished))")
+            target = pager.locator(":scope > section").nth(2)
+            ring = target.locator(".tab-loading > .bspin")
+            expect(ring).not_to_be_in_viewport()
+            expect(ring).to_have_css("animation-play-state", "paused")
+
+            def check_preview():
+                self.assertTrue(target.evaluate("el => el.inert"))
+                expect(ring).to_be_in_viewport()
+                expect(ring).to_have_css("animation-play-state", re.compile(r"^running(, running)*$"))
+                expect(target.locator(".skc")).to_have_count(0)
+                self.assertFalse(pending)
+
+            self.swipe_tab(page, pager, 1, target, during_swipe=check_preview)
+            self.expect_swipe_tab(page, ".lpager", 2, "portfw")
+            status = target.get_by_role("status")
+            expect(status).to_contain_text("در حال بارگذاری")
+            expect(ring).to_be_in_viewport()
+            expect(ring).to_have_css("animation-name", re.compile(r"\bisp\b"))
+            page.emulate_media(reduced_motion="reduce")
+            expect(ring).to_have_css("animation-name", "none")
+            expect(status).to_be_visible()
+            self.assertEqual(len(pending), 1)
+            pending.pop().fulfill(status=503, json={"error": "busy"})
+            error = target.get_by_role("alert")
+            expect(error).to_be_visible()
+            expect(status).to_have_count(0)
+            with page.expect_request("**/api/portfw-list*"):
+                error.get_by_role("button").click()
+            pending.pop().fulfill(json=self.data["portfw-list"])
+            expect(target.locator(".card.empty")).to_be_visible()
+            expect(status).to_have_count(0)
 
     def test_mobile_swipe_at_both_cdn_edges_selects_the_adjacent_settings_tab(self):
         outer = ".lpager:not(.nested)"
@@ -235,7 +281,7 @@ class ResponsivePanel(unittest.TestCase):
                 index = int(direction > 0)
                 self.swipe_tab(page, pager, direction, pager.locator(":scope > section").nth(index))
                 self.expect_swipe_tab(page, outer, index, target)
-                expect(page.locator(".lpane:not([inert]) .skz")).to_be_in_viewport()
+                expect(page.locator(".lpane:not([inert]) > .tab-loading")).to_be_in_viewport()
                 self.assertAlmostEqual(page.evaluate("window.scrollY"), 1600, delta=3)
                 page.evaluate("""() => {
                     const list = document.querySelector(".lpane:not([inert]) > .flist")
