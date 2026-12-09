@@ -1,4 +1,4 @@
-import { T } from '../../../i18n/fa.js'
+import { T, TF } from '../../../i18n/fa.js'
 import { directReturnAvailable } from './gates.js'
 
 export const SPROT_DEFAULT = 4
@@ -119,10 +119,15 @@ export function cdnShapeFields(form, enums) {
     uprate: chunkUp ? 'cdn_chunk_rate_lbl' : 'cdn_uprate_lbl',
     downw: chunkDown ? 'cdn_base_streams_lbl' : 'cdn_strm_lbl',
   }
-  const hints = { upkb: chunkUp && 'cdn_upbuf_hint', downw: chunkDown && 'cdn_base_streams_hint' }
+  const workers = Number(form.cdn.upw || defaults.http_up_workers)
+  const firstLargerBuffer = chunkUp ? Math.floor(4096 / (2 * workers)) + 1 : 0
+  const hints = {
+    upkb: chunkUp && TF('cdn_upbuf_hint', { kb: firstLargerBuffer }),
+    downw: chunkDown && T('cdn_base_streams_hint'),
+  }
   return Object.entries(cdnShape(enums))
-    .filter(([, field]) => Object.hasOwn(defaults, field.k))
-    .map(([name, field]) => ({ ...field, d: defaults[field.k], name, label: T(labels[name]), hint: hints[name] && T(hints[name]) }))
+    .filter(([name, field]) => Object.hasOwn(defaults, field.k) && (name !== 'upkb' || firstLargerBuffer <= field.hi))
+    .map(([name, field]) => ({ ...field, d: defaults[field.k], name, label: T(labels[name]), hint: hints[name] }))
 }
 
 export function cipherItems(enums, transport) {

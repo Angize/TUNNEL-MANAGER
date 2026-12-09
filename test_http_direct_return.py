@@ -6,6 +6,23 @@ from test_raw_addresses import CoreTunnelFixture
 
 
 class HttpDirectReturn(CoreTunnelFixture):
+    def test_chunked_upload_worker_default_and_override_survive_rebuild(self):
+        request = dict(type="core", a_node="ir", b_node="de", transport="ws", ws_tls=True,
+                       port=25303, id=1, server_side="b", ws_host="cdn.example.org",
+                       edge_ip="203.0.113.10", cdn_carrier="http", cdn_uplink="chunked", cdn_downlink="stream")
+        self.assertTrue(p.API["create-tunnel"](request)["ok"])
+        link, = p.load_links()
+        ref = dict(type="core", id=link["id"])
+        for workers in (48, 4):
+            if workers == 4:
+                self.assertTrue(p.API["edit-link"](dict(ref, http_up_workers=workers))["ok"])
+            self.assertEqual(p.get_link(ref["id"])["http_up_workers"], workers)
+            for action in (None, "rebuild-link"):
+                if action:
+                    self.sent.clear()
+                    self.assertTrue(p.API[action](ref)["ok"])
+                self.assertEqual([self.sent[n]["http_up_workers"] for n in ("de", "ir")], [workers] * 2)
+
     def test_only_applicable_flow_fields_reach_each_tunnel_lifecycle(self):
         values = dict(http_up_workers=12, http_up_batch_kb=32, http_up_rate=80, http_streams=3)
         req = dict(type="core", a_node="ir", b_node="de", a_ip=self.ips["ir"][0], b_ip=self.ips["de"][0],

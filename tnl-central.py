@@ -3263,7 +3263,7 @@ def _flow_defaults(carrier, up, down):
         return {}
     fields = {}
     if carrier == "http" or up == "chunked":
-        fields.update(http_up_workers=HTTP_SHAPE["http_up_workers"][2] if carrier == "http" else 48,
+        fields.update(http_up_workers=48 if up == "chunked" else HTTP_SHAPE["http_up_workers"][2],
                       http_up_batch_kb=HTTP_SHAPE["http_up_batch_kb"][2], http_up_rate=0)
     if carrier in ("http", "grpc"):
         fields["http_streams"] = HTTP_SHAPE["http_streams"][2]
