@@ -36,7 +36,7 @@ function ghostOut(root, g, slide) {
   gsap.to(ghost, { ...to, onComplete: () => ghost.remove() })
 }
 
-export default function useFlipList(box, keys, context, { hold = false, slides = () => true } = {}) {
+export default function useFlipList(box, keys, context, { hold = false, enter = true, slides = () => true } = {}) {
   const last = useRef(null)
   const plan = useRef(null)
   const entered = useRef(false)
@@ -71,7 +71,7 @@ export default function useFlipList(box, keys, context, { hold = false, slides =
     last.current = { sig, context, els }
     if (!entered.current) {
       entered.current = true
-      riseIn([...els.values()])
+      if (enter) riseIn([...els.values()])
     }
     if (!p) return
     const fresh = [...els.values()].filter((el) => !p.where.has(el))

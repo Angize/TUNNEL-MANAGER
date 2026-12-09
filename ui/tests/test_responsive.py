@@ -209,33 +209,68 @@ class ResponsivePanel(unittest.TestCase):
 
     def test_swiping_between_long_tunnel_lists_keeps_the_viewport_during_load(self):
         outer = ".lpager:not(.nested)"
-        links = [dict(id="native" + str(i), name="native" + str(i), type="gre",
-                      a_name="east", b_name="west") for i in range(60)]
-        core = [dict(link, id="core" + str(i), name="core" + str(i), type="core", transport="raw")
-                for i, link in enumerate(links)]
-        with self.browser.new_context(viewport={"width": 393, "height": 785}, is_mobile=True, has_touch=True) as ctx:
-            page = ctx.new_page()
-            page.route(ORIGIN + "**", self.serve)
-            page.route("**/api/fleet?kind=tunnels*", lambda r: r.fulfill(json={"links": links, "total": len(links)}))
-            pending = []
-            page.route("**/api/fleet?kind=core*", lambda r: pending.append(r))
-            page.goto(ORIGIN + "#page=tunnels")
-            page.wait_for_function("document.documentElement.scrollHeight > 2400")
-            page.evaluate("document.fonts.ready")
-            page.evaluate("Promise.all(document.querySelector('#view').getAnimations().map(a => a.finished))")
-            page.evaluate("window.scrollTo(0, 1600)")
-            pager = page.locator(outer)
-            self.swipe_tab(page, pager, 1, pager.locator(":scope > section").nth(1))
-            self.expect_swipe_tab(page, outer, 1, "core")
-            expect(page.locator(".lpane:not([inert]) .skz")).to_be_in_viewport()
-            self.assertAlmostEqual(page.evaluate("window.scrollY"), 1600, delta=3)
-            self.assertEqual(len(pending), 1)
-            pending[0].fulfill(json={"links": core, "total": len(core)})
-            expect(page.locator(".lpane:not([inert]) .flist [data-rid]")).to_have_count(60)
-            self.assertAlmostEqual(page.evaluate("window.scrollY"), 1600, delta=3)
-            self.swipe_tab(page, pager, -1)
-            self.expect_swipe_tab(page, outer, 0, "tunnels")
-            self.assertAlmostEqual(page.evaluate("window.scrollY"), 1600, delta=3)
+        native = [dict(id="native" + str(i), name="native" + str(i), type="gre",
+                       a_name="east", b_name="west") for i in range(60)]
+        core = [dict(link, id="core" + str(i), name="core" + str(i), type="core", transport="raw", raw_profile="esp")
+                for i, link in enumerate(native)]
+        for source, target, loaded, incoming, direction in (
+            ("tunnels", "core", native, core, 1),
+            ("core", "tunnels", core, native, -1),
+        ):
+            with self.subTest(target=target), self.browser.new_context(
+                viewport={"width": 393, "height": 785}, is_mobile=True, has_touch=True
+            ) as ctx:
+                page = ctx.new_page()
+                page.route(ORIGIN + "**", self.serve)
+                page.route(f"**/api/fleet?kind={source}*", lambda r: r.fulfill(json={"links": loaded}))
+                pending = []
+                page.route(f"**/api/fleet?kind={target}*", lambda r: pending.append(r))
+                page.goto(ORIGIN + "#page=" + source)
+                cards = page.locator(".lpane:not([inert]) .flist [data-rid]")
+                expect(cards).to_have_count(60)
+                page.evaluate("document.fonts.ready")
+                page.evaluate("Promise.all(document.querySelector('#view').getAnimations().map(a => a.finished))")
+                page.evaluate("window.scrollTo(0, 1600)")
+                pager = page.locator(outer)
+                index = int(direction > 0)
+                self.swipe_tab(page, pager, direction, pager.locator(":scope > section").nth(index))
+                self.expect_swipe_tab(page, outer, index, target)
+                expect(page.locator(".lpane:not([inert]) .skz")).to_be_in_viewport()
+                self.assertAlmostEqual(page.evaluate("window.scrollY"), 1600, delta=3)
+                page.evaluate("""() => {
+                    const list = document.querySelector(".lpane:not([inert]) > .flist")
+                    window.batches = []
+                    let last = 0
+                    const watch = new MutationObserver(() => {
+                        const cards = [...list.querySelectorAll("[data-rid]")]
+                        if (last === cards.length) return
+                        const visible = cards.some(el => {
+                            const r = el.getBoundingClientRect()
+                            return r.top < innerHeight && r.bottom > 0
+                        })
+                        batches.push([cards.length - last, visible])
+                        last = cards.length
+                        if (last === 60) watch.disconnect()
+                    })
+                    watch.observe(list, { childList: true })
+                }""")
+                self.assertEqual(len(pending), 1)
+                pending.pop().fulfill(json={"links": incoming})
+                expect(cards).to_have_count(60)
+                batches = page.evaluate("batches")
+                self.assertTrue(batches[0][1], batches)
+                self.assertLessEqual(max(size for size, _ in batches), 10, batches)
+                self.assertEqual(cards.evaluate_all("rows => rows.map(el => el.dataset.rid)"),
+                                 [link["id"] for link in incoming])
+                self.assertAlmostEqual(page.evaluate("window.scrollY"), 1600, delta=3)
+                card = cards.nth(25)
+                card.locator(".chead").click()
+                expect(card.locator(".chead")).to_have_attribute("aria-expanded", "true")
+                card.locator(".chead").click()
+                self.swipe_tab(page, pager, -direction)
+                self.expect_swipe_tab(page, outer, 1 - index, source)
+                expect(cards).to_have_count(60)
+                self.assertAlmostEqual(page.evaluate("window.scrollY"), 1600, delta=3)
 
     def test_mobile_card_reorder_uses_its_grip_without_blocking_page_swipes(self):
         with self.browser.new_context(viewport={"width": 393, "height": 785}, is_mobile=True, has_touch=True) as ctx:
