@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { apiGet, apiPost } from '../lib/api.js'
 import { postError, readError } from '../lib/errors.js'
 import { confirmBox } from '../lib/dialog.js'
@@ -157,7 +157,9 @@ export function OperationsProvider({ children, navigate }) {
 
   const open = useCallback(id => navigate('operations', null, id), [navigate])
 
-  return <Context.Provider value={{ ...data, previews, error, refresh, start, control, clearHistory, open }}>{children}</Context.Provider>
+  const value = useMemo(() => ({ ...data, previews, error, refresh, start, control, clearHistory, open }),
+    [data, previews, error, refresh, start, control, clearHistory, open])
+  return <Context.Provider value={value}>{children}</Context.Provider>
 }
 
 const actions = {

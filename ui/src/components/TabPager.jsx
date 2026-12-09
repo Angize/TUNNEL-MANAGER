@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import PageHead from './PageHead.jsx'
+import { SkelBlocks } from './Skeleton.jsx'
 import { T } from '../i18n/fa.js'
 import { num } from '../lib/num.js'
 import { useSummary } from '../state/SummaryContext.jsx'
@@ -20,6 +21,14 @@ function pageTop(el) {
   return top
 }
 
+function placePreview(el, top = pageTop(el)) {
+  const depth = Math.max(0, Math.ceil(window.scrollY - top))
+  const value = depth + 'px'
+  if (el.style.getPropertyValue('--tab-depth') === value) return
+  el.toggleAttribute('data-deep', depth > 0)
+  el.style.setProperty('--tab-depth', value)
+}
+
 export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, active = true }) {
   const { counts } = useSummary()
   const index = Math.max(0, kinds.findIndex((k) => k.id === kind))
@@ -32,8 +41,7 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
   const visited = useRef(new Set())
   if (active) visited.current.add(kind)
   const placed = useRef(false)
-  const settle = useRef(0)
-  const touching = useRef(false)
+  const gesture = useRef(false)
   const lit = useRef(-1)
   const indexRef = useRef(index)
 
@@ -77,10 +85,11 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
     const el = pager.current
     const pane = panes.current[indexRef.current]
     if (!el || !pane) return
+    const top = pageTop(el)
+    placePreview(el, top)
     const height = pane.offsetHeight
     let floor = 0
     if (!nested) {
-      const top = pageTop(el)
       const innerPager = pane.querySelector('.lpager.nested')
       const header = innerPager ? pageTop(innerPager) : top
       const viewport = window.innerHeight
@@ -96,28 +105,32 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
     const el = pager.current
     if (!el) return undefined
     const passive = { passive: true }
-    let gesture = false
+    let timer = 0
     let origin = null
+    let endedDuringTouch = false
     const commit = () => {
-      if (touching.current) return
-      if (!gesture) {
+      if (origin) {
+        endedDuringTouch = true
+        return
+      }
+      if (!gesture.current) {
         const goal = target(indexRef.current)
         if (Math.abs(el.scrollLeft - goal) >= 2) slide(el, goal, false)
         return
       }
-      gesture = false
+      gesture.current = false
       const near = Math.round(position())
       if (near !== indexRef.current && kinds[near]) onKind(kinds[near].id)
       else if (Math.abs(el.scrollLeft - target(near)) >= 2) slide(el, target(near), true)
     }
     const later = () => {
-      clearTimeout(settle.current)
-      settle.current = setTimeout(() => {
-        if (!touching.current) commit()
-      }, SETTLE_MS)
+      clearTimeout(timer)
+      timer = setTimeout(commit, SETTLE_MS)
     }
     let frame = 0
     const scroll = () => {
+      endedDuringTouch = false
+      if (origin) gesture.current = true
       if (!frame) {
         frame = requestAnimationFrame(() => {
           frame = 0
@@ -127,39 +140,38 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
       if (!HAS_SCROLLEND) later()
     }
     const down = e => {
-      if (e.target.closest('.lpager') !== el) return
-      touching.current = true
+      placePreview(el)
+      clearTimeout(timer)
       origin = e.touches[0]
-      gesture = false
-    }
-    const move = e => {
-      if (!origin || e.touches.length !== 1) return
-      const dx = Math.abs(e.touches[0].clientX - origin.clientX)
-      const dy = Math.abs(e.touches[0].clientY - origin.clientY)
-      if (dx > 8 && dx > dy) gesture = true
+      endedDuringTouch = false
+      gesture.current = false
     }
     const wheel = e => {
-      if (e.target.closest('.lpager') === el && (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey)) gesture = true
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) && !e.shiftKey) return
+      if (!gesture.current) placePreview(el)
+      gesture.current = true
     }
     const up = (e) => {
       if (e.touches.length) return
-      touching.current = false
+      const end = e.changedTouches[0]
+      if (origin && end && Math.abs(end.clientX - origin.clientX) > Math.abs(end.clientY - origin.clientY)) {
+        gesture.current = true
+      }
       origin = null
-      later()
+      if (!HAS_SCROLLEND) later()
+      else if (endedDuringTouch) commit()
     }
     el.addEventListener('scroll', scroll, passive)
     if (HAS_SCROLLEND) el.addEventListener('scrollend', commit, passive)
     el.addEventListener('touchstart', down, passive)
-    el.addEventListener('touchmove', move, passive)
     el.addEventListener('wheel', wheel, passive)
     el.addEventListener('touchend', up, passive)
     el.addEventListener('touchcancel', up, passive)
     return () => {
-      clearTimeout(settle.current)
+      clearTimeout(timer)
       cancelAnimationFrame(frame)
       el.removeEventListener('scroll', scroll, passive)
       el.removeEventListener('scrollend', commit, passive)
-      el.removeEventListener('touchmove', move, passive)
       el.removeEventListener('wheel', wheel, passive)
       el.removeEventListener('touchstart', down, passive)
       el.removeEventListener('touchend', up, passive)
@@ -170,6 +182,7 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
   useLayoutEffect(() => {
     const el = pager.current
     if (!el) return
+    gesture.current = false
     lit.current = index
     const goal = target(index)
     if (Math.abs(el.scrollLeft - goal) < 2) {
@@ -263,7 +276,7 @@ export default function TabPager({ titleKey, kinds, kind, onKind, snug, nested, 
             }}
             inert={i !== index}
           >
-            {visited.current.has(k.id) && <k.Page active={active && i === index} />}
+            {visited.current.has(k.id) ? <k.Page active={active && i === index} /> : <SkelBlocks rows={[2, 2]} />}
           </section>
         ))}
       </div>

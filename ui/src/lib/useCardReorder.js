@@ -225,23 +225,17 @@ export default function useCardReorder(kind, ids, onSaved) {
       capturePointer(d.card, e.pointerId)
     }
 
-    const block = (e) => {
-      if (drag.current && e.cancelable) e.preventDefault()
-    }
-
     document.addEventListener('pointerdown', down, true)
     document.addEventListener('pointermove', move, true)
     document.addEventListener('pointerup', end, true)
     document.addEventListener('pointercancel', end, true)
     document.addEventListener('lostpointercapture', lost, true)
-    document.addEventListener('touchmove', block, { passive: false })
     return () => {
       document.removeEventListener('pointerdown', down, true)
       document.removeEventListener('pointermove', move, true)
       document.removeEventListener('pointerup', end, true)
       document.removeEventListener('pointercancel', end, true)
       document.removeEventListener('lostpointercapture', lost, true)
-      document.removeEventListener('touchmove', block)
       const d = drag.current
       if (!d) return
       drag.current = null

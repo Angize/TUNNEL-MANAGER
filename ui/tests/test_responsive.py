@@ -127,6 +127,150 @@ class ResponsivePanel(unittest.TestCase):
                 req.fulfill(status=404 if e.code == "operation_not_found" else 400, json={"error": str(e)})
         self.page.route("**/api/operation*", serve)
         return h
+
+    def swipe_tab(self, page, pager, direction, preview=None):
+        box = pager.bounding_box()
+        y = max(120, min(page.viewport_size["height"] - 150, box["y"] + 90))
+        self.assertTrue(pager.evaluate("""(el,y) => document.elementFromPoint(innerWidth / 2,y)?.closest('.lpager') === el""", y))
+        start, end = (48, 340) if direction > 0 else (340, 48)
+        cdp = page.context.new_cdp_session(page)
+        try:
+            for i in range(13):
+                cdp.send("Input.dispatchTouchEvent", dict(type="touchStart" if i == 0 else "touchMove",
+                         touchPoints=[dict(x=start + (end - start) * i / 12, y=y)]))
+            if preview is not None:
+                self.assertTrue(preview.evaluate("""el => {
+                    const b = el.getBoundingClientRect()
+                    return Math.min(b.right, innerWidth) - Math.max(b.left, 0) > innerWidth / 2
+                        && [...el.children].some(child => {
+                            const r = child.getBoundingClientRect()
+                            return Math.min(r.bottom, innerHeight) - Math.max(0, r.top) > 40
+                        })
+                }"""))
+            cdp.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+        finally:
+            cdp.detach()
+
+    def expect_swipe_tab(self, page, pager, index, route):
+        page.wait_for_function("""([selector, i, route]) => {
+            const box = document.querySelector(selector)
+            return box && Math.abs(Math.abs(box.scrollLeft) - i * box.clientWidth) < 2
+                && !box.children[i].inert && location.hash === '#page=' + route
+        }""", arg=[pager, index, route], timeout=4000)
+
+    def test_mobile_swipe_at_both_cdn_edges_selects_the_adjacent_settings_tab(self):
+        outer = ".lpager:not(.nested)"
+        inner = ".lpager.nested"
+        for native_end in (True, False):
+            with self.subTest(native_end=native_end), self.browser.new_context(
+                viewport={"width": 393, "height": 785}, is_mobile=True, has_touch=True
+            ) as ctx:
+                if not native_end:
+                    ctx.add_init_script("delete window.onscrollend")
+                page = ctx.new_page()
+                page.route(ORIGIN + "**", self.serve)
+                page.goto(ORIGIN + "#page=set-cdn")
+                public = page.locator(inner)
+                main = page.locator(outer)
+                self.expect_swipe_tab(page, outer, 1, "set-cdn")
+                self.assertEqual(page.evaluate("'onscrollend' in window"), native_end)
+                initial_history = page.evaluate("history.length")
+                self.swipe_tab(page, public, -1, main.locator(":scope > section").first)
+                self.expect_swipe_tab(page, outer, 0, "set-api")
+                self.swipe_tab(page, main, 1)
+                self.expect_swipe_tab(page, outer, 1, "set-cdn")
+                self.swipe_tab(page, public, 1)
+                self.expect_swipe_tab(page, inner, 1, "set-cdn")
+                self.expect_swipe_tab(page, outer, 1, "set-cdn")
+                self.swipe_tab(page, public, 1)
+                self.expect_swipe_tab(page, outer, 2, "set-upkeep")
+                self.assertEqual(page.evaluate("history.length"), initial_history + 3)
+                page.go_back()
+                self.expect_swipe_tab(page, outer, 1, "set-cdn")
+                self.expect_swipe_tab(page, inner, 1, "set-cdn")
+                self.swipe_tab(page, public, -1)
+                self.expect_swipe_tab(page, inner, 0, "set-cdn")
+                self.expect_swipe_tab(page, outer, 1, "set-cdn")
+
+    def test_mobile_swipes_select_tabs_in_both_directions_on_nodes_and_tunnels(self):
+        outer = ".lpager:not(.nested)"
+        with self.browser.new_context(viewport={"width": 393, "height": 785}, is_mobile=True, has_touch=True) as ctx:
+            page = ctx.new_page()
+            page.route(ORIGIN + "**", self.serve)
+            for tabs in (("nodes", "proxies"), ("tunnels", "core", "portfw", "directional")):
+                page.goto(ORIGIN + "#page=" + tabs[0])
+                self.expect_swipe_tab(page, outer, 0, tabs[0])
+                for i in range(1, len(tabs)):
+                    self.swipe_tab(page, page.locator(outer), 1)
+                    self.expect_swipe_tab(page, outer, i, tabs[i])
+                for i in range(len(tabs) - 2, -1, -1):
+                    self.swipe_tab(page, page.locator(outer), -1)
+                    self.expect_swipe_tab(page, outer, i, tabs[i])
+
+    def test_swiping_between_long_tunnel_lists_keeps_the_viewport_during_load(self):
+        outer = ".lpager:not(.nested)"
+        links = [dict(id="native" + str(i), name="native" + str(i), type="gre",
+                      a_name="east", b_name="west") for i in range(60)]
+        core = [dict(link, id="core" + str(i), name="core" + str(i), type="core", transport="raw")
+                for i, link in enumerate(links)]
+        with self.browser.new_context(viewport={"width": 393, "height": 785}, is_mobile=True, has_touch=True) as ctx:
+            page = ctx.new_page()
+            page.route(ORIGIN + "**", self.serve)
+            page.route("**/api/fleet?kind=tunnels*", lambda r: r.fulfill(json={"links": links, "total": len(links)}))
+            pending = []
+            page.route("**/api/fleet?kind=core*", lambda r: pending.append(r))
+            page.goto(ORIGIN + "#page=tunnels")
+            page.wait_for_function("document.documentElement.scrollHeight > 2400")
+            page.evaluate("document.fonts.ready")
+            page.evaluate("Promise.all(document.querySelector('#view').getAnimations().map(a => a.finished))")
+            page.evaluate("window.scrollTo(0, 1600)")
+            pager = page.locator(outer)
+            self.swipe_tab(page, pager, 1, pager.locator(":scope > section").nth(1))
+            self.expect_swipe_tab(page, outer, 1, "core")
+            expect(page.locator(".lpane:not([inert]) .skz")).to_be_in_viewport()
+            self.assertAlmostEqual(page.evaluate("window.scrollY"), 1600, delta=3)
+            self.assertEqual(len(pending), 1)
+            pending[0].fulfill(json={"links": core, "total": len(core)})
+            expect(page.locator(".lpane:not([inert]) .flist [data-rid]")).to_have_count(60)
+            self.assertAlmostEqual(page.evaluate("window.scrollY"), 1600, delta=3)
+            self.swipe_tab(page, pager, -1)
+            self.expect_swipe_tab(page, outer, 0, "tunnels")
+            self.assertAlmostEqual(page.evaluate("window.scrollY"), 1600, delta=3)
+
+    def test_mobile_card_reorder_uses_its_grip_without_blocking_page_swipes(self):
+        with self.browser.new_context(viewport={"width": 393, "height": 785}, is_mobile=True, has_touch=True) as ctx:
+            page = ctx.new_page()
+            page.route(ORIGIN + "**", self.serve)
+            page.route("**/api/reorder", lambda r: r.fulfill(json={"ok": True}))
+            page.goto(ORIGIN + "#page=nodes")
+            cards = page.locator(".lpane:not([inert]) .card.node")
+            expect(cards).to_have_count(6)
+            cdp = ctx.new_cdp_session(page)
+            doc = cdp.send("Runtime.evaluate", {"expression": "document"})["result"]["objectId"]
+            listeners = cdp.send("DOMDebugger.getEventListeners", {"objectId": doc})["listeners"]
+            self.assertFalse(any(l["type"] == "touchmove" and not l["passive"] for l in listeners))
+            page.locator(".reordbtn").tap()
+            handle = cards.first.locator(".rgrip")
+            handle.scroll_into_view_if_needed()
+            first = handle.bounding_box()
+            second = cards.nth(1).locator(".rgrip").bounding_box()
+            x = first["x"] + first["width"] / 2
+            y = first["y"] + first["height"] / 2
+            end = second["y"] + second["height"]
+            with page.expect_response("**/api/reorder") as sent:
+                for i in range(13):
+                    cdp.send("Input.dispatchTouchEvent", dict(type="touchStart" if i == 0 else "touchMove",
+                             touchPoints=[dict(x=x, y=y + (end - y) * i / 12)]))
+                cdp.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+            cdp.detach()
+            self.assertEqual(sent.value.request.post_data_json, {"kind": "nodes", "id": "1", "targets": ["2"]})
+            self.expect_swipe_tab(page, ".lpager", 0, "nodes")
+            button = page.locator(".reordbtn")
+            button.press("Enter")
+            expect(button).to_have_attribute("aria-pressed", "false")
+            self.swipe_tab(page, page.locator(".lpager"), 1)
+            self.expect_swipe_tab(page, ".lpager", 1, "proxies")
+
     def test_switching_shorter_settings_tabs_preserves_vertical_scroll(self):
         for motion in ("no-preference", "reduce"):
             with self.subTest(motion=motion), self.browser.new_context(
