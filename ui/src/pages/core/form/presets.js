@@ -1,4 +1,5 @@
 import { T } from '../../../i18n/fa.js'
+import { directReturnAvailable } from './gates.js'
 
 export const SPROT_DEFAULT = 4
 export const PEER_ACC_MIN = 3
@@ -105,13 +106,23 @@ export function cdnShape(enums) {
   return out
 }
 
-export function cdnLabel(name) {
-  return {
-    upw: T('cdn_upw_lbl'),
-    upkb: T('cdn_upkb_lbl'),
-    uprate: T('cdn_uprate_lbl'),
-    downw: T('cdn_strm_lbl'),
-  }[name]
+export function cdnShapeFields(form, enums) {
+  if (form.Tr !== 'ws') return []
+  const directional = directReturnAvailable(form)
+  const paths = directional ? form.UpPath + '/' + form.DownPath : 'stream/stream'
+  const defaults = enums.http_flow_modes[form.Cdn][paths]
+  const chunkUp = directional && form.UpPath === 'chunked'
+  const chunkDown = directional && form.DownPath === 'chunked'
+  const labels = {
+    upw: 'cdn_upw_lbl',
+    upkb: chunkUp ? 'cdn_upbuf_lbl' : 'cdn_upkb_lbl',
+    uprate: chunkUp ? 'cdn_chunk_rate_lbl' : 'cdn_uprate_lbl',
+    downw: chunkDown ? 'cdn_base_streams_lbl' : 'cdn_strm_lbl',
+  }
+  const hints = { upkb: chunkUp && 'cdn_upbuf_hint', downw: chunkDown && 'cdn_base_streams_hint' }
+  return Object.entries(cdnShape(enums))
+    .filter(([, field]) => Object.hasOwn(defaults, field.k))
+    .map(([name, field]) => ({ ...field, d: defaults[field.k], name, label: T(labels[name]), hint: hints[name] && T(hints[name]) }))
 }
 
 export function cipherItems(enums, transport) {

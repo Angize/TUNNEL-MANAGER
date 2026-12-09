@@ -10,7 +10,7 @@ function cdnInitial(enums, link) {
   const out = {}
   for (const name of CDN_FIELD_NAMES) {
     const field = shape[name]
-    out[name] = String((link && link[field.k]) || field.d)
+    if (link?.[field.k] != null) out[name] = String(link[field.k])
   }
   return out
 }

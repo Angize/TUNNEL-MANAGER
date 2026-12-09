@@ -7,61 +7,39 @@ import { Seg2, SegOpt, Tile, Tiles, WarnCap } from './controls.jsx'
 import WsPool from './WsPool.jsx'
 import CdnHostField from './CdnHostField.jsx'
 import { cdnAuto } from '../../../lib/cdn.js'
-import { cdnPathOff, cdnShapeApplies, cdnShapeOn, directReturnAvailable } from './gates.js'
-import { CDN_FIELD_NAMES, cdnLabel, cdnShape, wsProfiles } from './presets.js'
+import { cdnPathOff, directReturnAvailable } from './gates.js'
+import { cdnShapeFields, wsProfiles } from './presets.js'
 import { cdnShapeErr } from './validate.js'
 import { T } from '../../../i18n/fa.js'
 import { LTR_TEXT, rangeLabel } from '../../../lib/form.js'
 
-function Shape({ form, enums, patch }) {
-  const shape = cdnShape(enums)
-  const uploadOnly = form.Cdn === 'http'
-  const label = T('cdn_shape_lbl') + ' ' + (uploadOnly ? 'HTTP' : 'gRPC')
+function Shape({ form, fields, patch }) {
+  const label = T('cdn_shape_lbl') + ' ' + (form.Cdn === 'grpc' ? 'gRPC' : form.Cdn.toUpperCase())
 
   return (
     <div style={{ marginBottom: 8 }}>
       <label>{label}</label>
-      <div
-        role="group"
-        aria-label={label}
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))',
-          gap: 8,
-        }}
-      >
-        {CDN_FIELD_NAMES.map((name) => {
-          const field = shape[name]
-          const hidden = !cdnShapeApplies(field, form.Cdn, enums)
-          return (
-            <Field
-              key={name}
-              className="cshape"
-              label={rangeLabel(cdnLabel(name), field.lo, field.hi)}
-              style={{
-                display: hidden ? 'none' : 'flex',
-                flexDirection: 'column',
-                minWidth: 0,
-              }}
-            >
-              <NumberInput
-                value={form.cdn[name]}
-                onChange={(v) => patch({ cdn: { ...form.cdn, [name]: v } })}
-              />
-            </Field>
-          )
-        })}
+      <div role="group" aria-label={label} className="cdn-shape-fields">
+        {fields.map(({ name, label, hint, lo, hi, d }) => (
+          <Field key={name} className="cshape" label={rangeLabel(label, lo, hi)} hint={hint}>
+            <NumberInput
+              value={form.cdn[name] ?? String(d)}
+              onChange={(v) => patch({ cdn: { ...form.cdn, [name]: v } })}
+            />
+          </Field>
+        ))}
       </div>
-      {uploadOnly ? <div className="fldhint">{T('cdn_uprate_hint')}</div> : null}
-      <WarnCap text={cdnShapeErr(form, enums)} />
+      {fields.some(f => f.name === 'uprate') && <div className="fldhint">{T('cdn_uprate_hint')}</div>}
+      <WarnCap text={cdnShapeErr(form, fields)} />
     </div>
   )
 }
 
 function CdnShape(props) {
+  const fields = cdnShapeFields(props.form, props.enums)
   return (
-    <Reveal show={cdnShapeOn(props.form)}>
-      <Shape {...props} />
+    <Reveal show={fields.length > 0}>
+      <Shape {...props} fields={fields} />
     </Reveal>
   )
 }

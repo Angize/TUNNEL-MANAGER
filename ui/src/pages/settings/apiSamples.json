@@ -639,9 +639,41 @@
       "d": 1
      }
     },
-    "http_shape_grpc": [
-     "http_streams"
-    ],
+    "http_flow_modes": {
+     "http": {
+      "direct/direct": {"http_up_workers": 8, "http_up_batch_kb": 512, "http_up_rate": 0, "http_streams": 1},
+      "direct/stream": {"http_up_workers": 8, "http_up_batch_kb": 512, "http_up_rate": 0, "http_streams": 1},
+      "direct/chunked": {},
+      "stream/direct": {"http_up_workers": 8, "http_up_batch_kb": 512, "http_up_rate": 0, "http_streams": 1},
+      "stream/stream": {"http_up_workers": 8, "http_up_batch_kb": 512, "http_up_rate": 0, "http_streams": 1},
+      "stream/chunked": {"http_up_workers": 8, "http_up_batch_kb": 512, "http_up_rate": 0, "http_streams": 1},
+      "chunked/direct": {"http_up_workers": 8, "http_up_batch_kb": 512, "http_up_rate": 0, "http_streams": 1},
+      "chunked/stream": {"http_up_workers": 8, "http_up_batch_kb": 512, "http_up_rate": 0, "http_streams": 1},
+      "chunked/chunked": {"http_up_workers": 8, "http_up_batch_kb": 512, "http_up_rate": 0, "http_streams": 1}
+     },
+     "grpc": {
+      "direct/direct": {"http_streams": 1},
+      "direct/stream": {"http_streams": 1},
+      "direct/chunked": {},
+      "stream/direct": {"http_streams": 1},
+      "stream/stream": {"http_streams": 1},
+      "stream/chunked": {"http_streams": 1},
+      "chunked/direct": {"http_up_workers": 48, "http_up_batch_kb": 512, "http_up_rate": 0, "http_streams": 1},
+      "chunked/stream": {"http_up_workers": 48, "http_up_batch_kb": 512, "http_up_rate": 0, "http_streams": 1},
+      "chunked/chunked": {"http_up_workers": 48, "http_up_batch_kb": 512, "http_up_rate": 0, "http_streams": 1}
+     },
+     "ws": {
+      "direct/direct": {},
+      "direct/stream": {},
+      "direct/chunked": {},
+      "stream/direct": {},
+      "stream/stream": {},
+      "stream/chunked": {},
+      "chunked/direct": {"http_up_workers": 48, "http_up_batch_kb": 512, "http_up_rate": 0},
+      "chunked/stream": {"http_up_workers": 48, "http_up_batch_kb": 512, "http_up_rate": 0},
+      "chunked/chunked": {"http_up_workers": 48, "http_up_batch_kb": 512, "http_up_rate": 0}
+     }
+    },
     "raw_protos": {
      "ipip": 4,
      "gre": 47,

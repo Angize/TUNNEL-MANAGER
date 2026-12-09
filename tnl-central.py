@@ -3256,7 +3256,23 @@ def _apply_probe_tuning(*bodies):
 
 HTTP_SHAPE = {"http_up_workers": (1, 96, 8), "http_up_batch_kb": (8, 512, 512),
               "http_up_rate": (0, 1000, 0), "http_streams": (1, 16, 1)}
-HTTP_SHAPE_GRPC = ("http_streams",)
+
+
+def _flow_defaults(carrier, up, down):
+    if up == "direct" and down == "chunked":
+        return {}
+    fields = {}
+    if carrier == "http" or up == "chunked":
+        fields.update(http_up_workers=HTTP_SHAPE["http_up_workers"][2] if carrier == "http" else 48,
+                      http_up_batch_kb=HTTP_SHAPE["http_up_batch_kb"][2], http_up_rate=0)
+    if carrier in ("http", "grpc"):
+        fields["http_streams"] = HTTP_SHAPE["http_streams"][2]
+    return fields
+
+
+_CDN_PATHS = ("direct", "stream", "chunked")
+HTTP_FLOW_MODES = {c: {f"{u}/{d}": _flow_defaults(c, u, d) for u in _CDN_PATHS for d in _CDN_PATHS}
+                   for c in ("http", "grpc", "ws")}
 
 
 def _ech_why(fetched):
@@ -3368,7 +3384,8 @@ def _tunnel_extra(src):
     if src.get("cdn_carrier"):
         _cdn = _cdn_carrier(src, None)
         e["cdn_carrier"] = _cdn
-        e.update(_cdn_shape_fields(src, None, _cdn))
+    if src.get("transport") == "ws":
+        e.update(_cdn_shape_fields({}, src, src, "ws"))
     if src.get("http_direct_return"):
         e["http_direct_return"] = True
         if src.get("cdn_uplink"):
@@ -6734,19 +6751,25 @@ def _edge_port_ok(port, tls):
               "port {1} is not accepted. (Or turn wss on and use 443.)", list(allowed), port)
 
 
-def _cdn_shape_fields(d, cur, cdn):
-    if cdn not in ("http", "grpc"):
-        return {}
-    cur = cur or {}
+def _cdn_shape_fields(d, cur, route, transport):
+    carrier = route.get("cdn_carrier") or "ws"
+    path = f"{route.get('cdn_uplink', 'stream')}/{route.get('cdn_downlink', 'stream')}"
+    if route.get("cdn_download_mode") == "chunked":
+        path = "direct/chunked"
+    allowed = HTTP_FLOW_MODES[carrier][path] if transport == "ws" else {}
+    for k in HTTP_SHAPE:
+        if k in d and k not in allowed:
+            raise Bad("inactive_http_field", f"تنظیم «{k}» برای این حامل و مسیر قابل استفاده نیست.")
     out = {}
-    for k, (lo, hi, dflt) in HTTP_SHAPE.items():
-        if cdn == "grpc" and k not in HTTP_SHAPE_GRPC:
-            continue
+    for k, dflt in allowed.items():
+        lo, hi, _ = HTTP_SHAPE[k]
         raw = d.get(k) if k in d else cur.get(k)
         if raw in (None, ""):
             out[k] = dflt
             continue
         try:
+            if isinstance(raw, bool) or isinstance(raw, float) and not raw.is_integer():
+                raise ValueError
             v = int(raw)
         except (TypeError, ValueError):
             raise Bad("bad_number", "مقدارِ «{0}» باید عدد باشد", "'{0}' must be a number", k)
@@ -6821,7 +6844,6 @@ def _own_tls_into(out, d, cur, cdn):
     out["ws_tls"] = True
     if cdn != "ws":
         out["cdn_carrier"] = cdn
-        out.update(_cdn_shape_fields(d, cur, cdn))
 
 
 def _self_ech_fields(d, cur, out):
@@ -7146,7 +7168,6 @@ def _ws_fields(d, cur, ech_later):
             raise Bad("grpc_needs_wss", "حاملِ grpc به wss نیاز دارد (برای HTTP/2 به لبه) — اول wss را روشن کن",
                       "the grpc carrier needs wss (for HTTP/2 to the edge) — turn wss on first")
         out["cdn_carrier"] = cdn
-        out.update(_cdn_shape_fields(d, cur, cdn))
     ss = _sni_split_fields(d, cur, bool(out.get("ech")))
     if ss:
         if not out.get("ws_tls"):
@@ -7247,7 +7268,6 @@ def _ws_pool_fields(d, cur, direct_only):
         "ws_pool_auto": bool(d["ws_pool_auto"] if "ws_pool_auto" in d else cur.get("ws_pool_auto", True)),
         **path,
     }
-    res.update(_cdn_shape_fields(d, cur, res["cdn_carrier"]))
     res.update(_sni_split_fields(d, cur, ech_on))
     res.update(_epx_store)
     return res
@@ -7585,6 +7605,7 @@ def _core_extra(d, cur, a_ip, b_ip, a_ips, b_ips, new=False, ech_later=False):
                 ce["cdn_download_mode"] = mode
     else:
         _edge_fields(d, cur, ce, transport)
+    ce.update(_cdn_shape_fields(d, cur, ce, transport))
     ce.update(_fec_fields(d, transport, cur))
     ce.update(_workers_field(d, bool(ce.get("fec")), cur))
     ce.update(_desync_fields(d, shape, cur, ce.get("cdn_carrier", "ws") != "ws"))
@@ -14321,7 +14342,7 @@ def api_ui_config(d):
             "raw_facade": dict(RAW_FACADE_PORT),
             "ctb_default": list(CTB_DEFAULT_PROFILES),
             "http_shape": {k: {"lo": lo, "hi": hi, "d": dflt} for k, (lo, hi, dflt) in HTTP_SHAPE.items()},
-            "http_shape_grpc": list(HTTP_SHAPE_GRPC),
+            "http_flow_modes": HTTP_FLOW_MODES,
             "raw_protos": {k: v for k, v in CORE_RAW_PROFILE_PROTOS.items() if k != "bare"},
             "edge_ports": {"tls": list(_EDGE_TLS_PORTS), "plain": list(_EDGE_PLAIN_PORTS)},
         },
