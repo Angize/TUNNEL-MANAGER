@@ -122,6 +122,15 @@ class OperationTests(unittest.TestCase):
         self.h = OperationHarness()
         self.addCleanup(self.h.close)
 
+    def test_missing_operation_detail_is_not_found_at_the_panel_api(self):
+        req = object.__new__(p.Handler)
+        req.path = "/api/operations?id=missing"
+        req.headers = {"Cookie": "tnl_session=test"}
+        req._user = lambda: "admin"
+        with patch.dict(p.API, {"operations": self.h.ops.read}), patch.object(req, "_send") as send:
+            req._api("operations", "GET")
+        send.assert_called_once_with(404, {"error": "این عملیات در تاریخچه پیدا نشد."})
+
     def test_clear_history_preserves_pending_work_and_cannot_replay_deleted_operations(self):
         h = self.h
         dispatched = []

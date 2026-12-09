@@ -122,7 +122,7 @@ class ResponsivePanel(unittest.TestCase):
                         return
                 req.fulfill(json=result)
             except p.Bad as e:
-                req.fulfill(status=400, json={"error": str(e)})
+                req.fulfill(status=404 if e.code == "operation_not_found" else 400, json={"error": str(e)})
         self.page.route("**/api/operation*", serve)
         return h
     def test_core_bulk_keeps_tunnel_actions_and_sends_the_tunnel_id(self):
@@ -1020,6 +1020,30 @@ class ResponsivePanel(unittest.TestCase):
         done.click()
         expect(page.locator(".op-page .empty")).to_have_text("عملیاتی در این بخش نیست.")
         expect(page.locator(".op-link")).to_have_count(0)
+
+    def test_expired_operation_and_retryable_read_use_distinct_actions(self):
+        self.resize(360, 800)
+        self.task_engine()
+        page = self.page
+        url = "**/api/operations?id=missing"
+        def temporary_failure(route):
+            route.fulfill(status=503, json={"error": "دریافت اطلاعات ناموفق بود."})
+        page.route(url, temporary_failure)
+        page.goto(ORIGIN + "#operation=missing")
+        notice = page.get_by_role("alert").filter(has_text="دریافت اطلاعات ناموفق بود.")
+        retry = notice.get_by_role("button", name="تلاشِ دوباره")
+        expect(retry).to_be_visible()
+        self.assertEqual(retry.evaluate("e => getComputedStyle(e).fontFamily"),
+                         page.locator(".op-page h1").evaluate("e => getComputedStyle(e).fontFamily"))
+        page.unroute(url, temporary_failure)
+        retry.click()
+        expect(page.get_by_text("این عملیات در تاریخچه پیدا نشد.", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="تلاشِ دوباره")).to_have_count(0)
+        expect(page.get_by_role("heading", name="جزئیات عملیات")).to_be_visible()
+        if os.environ.get("TNL_MISSING_SHOT"):
+            page.screenshot(path=os.environ["TNL_MISSING_SHOT"])
+        page.get_by_role("button", name="همهٔ عملیات").click()
+        expect(page.get_by_role("heading", name="عملیات", exact=True)).to_be_visible()
 
     def test_each_known_operation_renders_an_action_icon_in_the_history(self):
         h = self.task_engine()
