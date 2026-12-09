@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { T } from '../i18n/fa.js'
 import { CDN_PAGE_KEY, getLS } from '../lib/storage.js'
+import TabLoading from './TabLoading.jsx'
 import './skeleton.css'
 
 const MAX_CARDS = 6
@@ -320,6 +321,7 @@ function SettingsBody({ kind }) {
 }
 
 export function PageSkeleton({ page, kind, tabs, count, summary }) {
+  if (page === 'links') return <TabLoading />
   if (page === 'overview') {
     return (
       <SkelZone boot>
@@ -349,7 +351,7 @@ export function PageSkeleton({ page, kind, tabs, count, summary }) {
   return (
     <SkelZone boot>
       <SkelHub tabs={tabs} />
-      <SkelTools lead buttons={page === 'links' && kind !== 'portfw' ? 2 : 1} search={kind !== 'proxies'} />
+      <SkelTools lead buttons={1} search={kind !== 'proxies'} />
       {kind === 'nodes' ? <SkelNodes n={skelCount(summary, count)} /> : <SkelHeads n={skelCount(summary, count)} />}
     </SkelZone>
   )

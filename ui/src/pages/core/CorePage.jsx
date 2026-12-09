@@ -3,9 +3,8 @@ import Icon from '../../components/Icon.jsx'
 import Toolbar from '../../components/Toolbar.jsx'
 import PendingCard from '../../components/PendingCard.jsx'
 import LoadBar from '../../components/LoadBar.jsx'
-import { SkelHeads, SkelZone, skelCount } from '../../components/Skeleton.jsx'
+import TabLoading from '../../components/TabLoading.jsx'
 import LoadFail from '../../components/LoadFail.jsx'
-import { useSummary } from '../../state/SummaryContext.jsx'
 import CoreCard from './CoreCard.jsx'
 import CoreFormModal from './form/CoreFormModal.jsx'
 import { edgePool, tagClassForFamily } from './carrier.js'
@@ -64,7 +63,6 @@ export default function CorePage({ active }) {
   }, [query])
 
   const [list, reload, progress, loadErr] = usePolledData(load, query, active, pollEdges)
-  const skel = skelCount(useSummary(), 'core')
 
   const buildsSeen = useRef(buildCount)
 
@@ -138,13 +136,11 @@ export default function CorePage({ active }) {
 
       <Toolbar value={query} placeholder={T('core_search')} reorder onSearch={setQuery} />
 
-      {loadErr ? null : <LoadBar on={list === null} value={progress} />}
+      {loadErr ? null : <LoadBar on={list === null && progress > 0} value={progress} />}
       {list !== null ? null : loadErr ? (
         <LoadFail text={T('core_load_fail') + ' ' + loadErr} onRetry={reload} />
       ) : (
-        <SkelZone>
-          <SkelHeads n={skel} />
-        </SkelZone>
+        <TabLoading />
       )}
       <div ref={listBox} className="flist tunnel-list" aria-busy={!!waiting}>
         {list === null ? null : builds.shown.length || builds.cards.length ? (

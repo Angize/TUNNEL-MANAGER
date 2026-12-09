@@ -14,6 +14,7 @@ import TunnelCreateModal from '../tunnels/TunnelCreateModal.jsx'
 
 import RouteCard from './RouteCard.jsx'
 import Toolbar from '../../components/Toolbar.jsx'
+import TabLoading from '../../components/TabLoading.jsx'
 import { hostAddress } from '../../lib/subnet.js'
 import { openCardOnce } from '../../lib/openCards.js'
 import { setPageRefresh } from '../../lib/poll.js'
@@ -158,8 +159,8 @@ export default function DirectionalPage({ active }) {
         onClick={() => { setError(''); setForm(emptyRoute()) }}><Icon name="route" />مسیر جدید</button></div>
       <Toolbar value={query} placeholder="جستجوی مسیر، نود، تونل یا آی‌پی…" onSearch={setQuery} />
       {(error || loadError) && <p className="flderr" role="alert">{error || loadError}</p>}
+      {!data && !loadError && <TabLoading label="در حال دریافت مسیرها…" />}
       <div ref={listBox} className="flist">
-        {!data && !loadError && <p className="fldhint" role="status">در حال دریافت مسیرها…</p>}
         {matches?.map(row => <RouteCard key={row.id} row={row} data={data} byId={byId}
           stale={Boolean(loadError)} onEdit={() => { setError(''); setForm(row) }} onRemove={() => remove(row)} onRefresh={refresh} />)}
         {matches?.length === 0 && <div className="card empty muted">{term ? 'مسیری پیدا نشد.' : 'هنوز مسیر جهت‌داری ثبت نشده است.'}</div>}

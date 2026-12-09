@@ -265,7 +265,7 @@ function pageReady(root){
   function check(){
    const view=root.querySelector('#view')
    if(!view?.firstElementChild)return
-   const loading=[...view.querySelectorAll('.skz')].some(zone=>!zone.closest('#view [inert]'))
+   const loading=[...view.querySelectorAll('.skz, .tab-loading')].some(zone=>!zone.closest('#view [inert]'))
    if(loading)return
    observer.disconnect()
    resolve()
