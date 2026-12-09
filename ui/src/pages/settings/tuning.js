@@ -1,5 +1,4 @@
 import { T, TF } from '../../i18n/fa.js'
-import { num } from '../../lib/num.js'
 
 export const FIELDS = {
   reconcile: { labelKey: 'set_rec_int', unitKey: 'set_u_sec', kind: 'int', setting: 'reconcile_interval', half: true },
@@ -10,9 +9,9 @@ export const FIELDS = {
   },
   probeMin: { labelKey: 'set_t_probemin', unitKey: 'set_u_pct', kind: 'int', tuning: 'probe_min_pct', stepper: true },
   revive: { labelKey: 'set_t_revive', unitKey: 'set_u_sec', kind: 'list', tuning: 'ladder_revive' },
-  suspect: { labelKey: 'set_t_suspect', unitKey: 'set_u_min', kind: 'list', tuning: 'suspect_backoff', minutes: true },
+  suspect: { labelKey: 'set_t_suspect', unitKey: 'set_u_sec', kind: 'list', tuning: 'suspect_backoff' },
   deadRetest: {
-    labelKey: 'set_t_deadretest', unitKey: 'set_u_min', kind: 'int', tuning: 'dead_retest_secs', minutes: true,
+    labelKey: 'set_t_deadretest', unitKey: 'set_u_sec', kind: 'int', tuning: 'dead_retest_secs',
   },
   sockBuf: { labelKey: 'set_t_sockbuf', unitKey: 'set_u_mb', kind: 'int', tuning: 'sock_buf_mb', stepper: true, half: true },
   tcpBuf: { labelKey: 'set_t_tcpbuf', unitKey: 'set_u_mb', kind: 'int', tuning: 'tcp_buf_mb', stepper: true, half: true },
@@ -23,24 +22,11 @@ const NUMBER = {
   decimal: /^(\d+\.?\d*|\.\d+)$/,
 }
 
-function minutesToSeconds(value) {
-  const n = parseInt(value, 10)
-  return n >= 1 ? n * 60 : NaN
-}
-
-export function secondsToMinutes(seconds) {
-  return Math.max(1, Math.round(num(seconds) / 60))
-}
-
 function numberList(text) {
   return text
     .split(/[\s,]+/)
     .filter(Boolean)
     .map((part) => (/^\d+$/.test(part) ? parseInt(part, 10) : NaN))
-}
-
-function parseMinuteList(text) {
-  return numberList(text).map((n) => (n >= 1 ? n * 60 : NaN))
 }
 
 function fieldValues(text, kind) {
@@ -51,8 +37,7 @@ function fieldValues(text, kind) {
 export function fieldRange(key, config) {
   const spec = FIELDS[key]
   if (spec.setting) return config.settings_ranges[spec.setting]
-  const [lo, hi] = config.tuning_ranges[spec.tuning]
-  return spec.minutes ? [Math.ceil(lo / 60), Math.floor(hi / 60)] : [lo, hi]
+  return config.tuning_ranges[spec.tuning]
 }
 
 export function fieldStep(key, config) {
@@ -74,8 +59,8 @@ function rangeViolation(values, [lo, hi], spec) {
   return ''
 }
 
-function stepViolation(values, step, scale) {
-  const bad = step ? values.find((v) => (v * scale) % step) : undefined
+function stepViolation(values, step) {
+  const bad = step ? values.find((v) => v % step) : undefined
   return bad === undefined ? '' : TF('set_step_bad', { s: step })
 }
 
@@ -86,7 +71,7 @@ export function formErrors(form, config) {
     const msg =
       (spec.kind === 'list' && listViolation(values)) ||
       rangeViolation(values, fieldRange(key, config), spec) ||
-      stepViolation(values, fieldStep(key, config), spec.minutes ? 60 : 1)
+      stepViolation(values, fieldStep(key, config))
     if (msg) out[key] = msg
   }
   return out
@@ -94,11 +79,11 @@ export function formErrors(form, config) {
 
 export function collectTuning(form) {
   return {
-    dead_retest_secs: minutesToSeconds(form.deadRetest),
+    dead_retest_secs: Number(form.deadRetest),
     probe_min_pct: parseInt(form.probeMin, 10),
     sock_buf_mb: parseInt(form.sockBuf, 10),
     tcp_buf_mb: parseInt(form.tcpBuf, 10),
-    suspect_backoff: parseMinuteList(form.suspect),
+    suspect_backoff: numberList(form.suspect),
     ladder_revive: numberList(form.revive),
   }
 }
