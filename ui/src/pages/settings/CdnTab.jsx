@@ -4,7 +4,7 @@ import Field from '../../components/Field.jsx'
 import Select from '../../components/Select.jsx'
 import SecretInput from '../../components/SecretInput.jsx'
 import Reveal from '../../components/Reveal.jsx'
-import { SKEL_ROWS, SkelBlocks, SkelZone } from '../../components/Skeleton.jsx'
+import TabLoading from '../../components/TabLoading.jsx'
 import LoadFail from '../../components/LoadFail.jsx'
 import SaveLabel from '../../components/SaveLabel.jsx'
 import { proxyItems } from '../../components/ProxyFields.jsx'
@@ -323,9 +323,7 @@ export default function CdnTab() {
   return (
     <div className="stpage" ref={box}>
       {!cdn && !err ? (
-        <SkelZone>
-          <SkelBlocks rows={SKEL_ROWS.cdnCloud} />
-        </SkelZone>
+        <TabLoading />
       ) : null}
       {!cdn && err ? <LoadFail text={T('cdn_load_failed') + ' ' + err} onRetry={load} /> : null}
       {cdn

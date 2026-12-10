@@ -417,3 +417,8 @@
   content-visibility: auto;
   contain-intrinsic-block-size: auto 46px;
 }
+
+.tunnel-slot {
+  height: 48px;
+  visibility: hidden;
+}

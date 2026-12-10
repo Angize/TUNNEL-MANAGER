@@ -1,8 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import LoadBar from '../../components/LoadBar.jsx'
-import { SkelGrid, SkelZone, skelCount } from '../../components/Skeleton.jsx'
+import TabLoading from '../../components/TabLoading.jsx'
 import LoadFail from '../../components/LoadFail.jsx'
-import { useSummary } from '../../state/SummaryContext.jsx'
 import useRiseIn from '../../lib/useRiseIn.js'
 import Icon from '../../components/Icon.jsx'
 import Reveal from '../../components/Reveal.jsx'
@@ -152,7 +151,6 @@ export default function AgentPage() {
   )
 
   const [nodes, reloadNodes, nodesProgress, nodesErr] = usePolledData(loadNodes, query, false)
-  const skel = skelCount(useSummary(), 'nodes_total')
 
   const refreshAll = useCallback(async () => {
     await Promise.all([loadAgentInfo(), loadCoreVersions(), reloadNodes()])
@@ -652,13 +650,11 @@ export default function AgentPage() {
 
       <Toolbar value={query} placeholder={T('ag_search')} onSearch={setQuery} />
 
-      {nodesErr ? null : <LoadBar on={nodes === null} value={nodesProgress} />}
+      {nodesErr ? null : <LoadBar on={nodes === null && nodesProgress > 0} value={nodesProgress} />}
       {nodes !== null ? null : nodesErr ? (
         <LoadFail text={T('nodes_load_fail') + ' ' + nodesErr} onRetry={reloadNodes} />
       ) : (
-        <SkelZone>
-          <SkelGrid n={skel} />
-        </SkelZone>
+        <TabLoading compact />
       )}
       <div id="agList" ref={agList}>
         {nodes === null ? null : nodes.length ? (

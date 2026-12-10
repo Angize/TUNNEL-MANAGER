@@ -143,7 +143,7 @@
   translate: 0 clamp(0px, calc(var(--tab-depth) + 100vh - 100%), var(--tab-depth));
 }
 
-.lpager[data-deep] > .lpane:not([inert]):has(> .tab-loading, > .skz, > .stpage > .skz:first-child) {
+.lpager[data-deep] > .lpane:not([inert]):has(> .tab-loading, > .stpage > .tab-loading:first-child) {
   padding-block-start: var(--tab-depth);
   min-height: calc(var(--tab-depth) + 50vh);
 }

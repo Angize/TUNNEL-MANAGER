@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
 import useCardList from '../../lib/useCardList.js'
 import { isCardOpen } from '../../lib/openCards.js'
 
@@ -13,11 +14,7 @@ export function TunnelRow({ waiting, link, children }) {
   }, [waiting])
 
   if (!waiting || mounted) return children
-  return (
-    <div ref={register} className="card skhead" aria-hidden="true">
-      <span className="hname">{link.name}</span>
-    </div>
-  )
+  return <div ref={register} className="card tunnel-slot" aria-hidden="true" />
 }
 
 export function useTunnelCardList(box, keys, count, query, active, options) {
@@ -33,23 +30,47 @@ export function useTunnelCardList(box, keys, count, query, active, options) {
     }
     if (!active) return
     let frame
-    let rows
-    let next
-    const prioritize = () => {
-      const remaining = Array.from(box.current.children).filter(el => waiting.has(el))
-      const visible = remaining.findIndex(el => el.getBoundingClientRect().bottom > 0)
-      const first = visible < 0 ? remaining.length : visible
-      rows = remaining.slice(first).concat(remaining.slice(0, first).reverse())
-      next = 0
+    const root = box.current
+    const reveal = el => {
+      const mount = waiting.get(el)
+      if (!mount) return
+      waiting.delete(el)
+      mount()
+    }
+    const visibleSlots = () => {
+      const slots = []
+      const rows = root.children
+      const slot = waiting.keys().next().value
+      if (!slot) return slots
+      const minTop = -slot.offsetHeight
+      let low = 0
+      let high = rows.length
+      while (low < high) {
+        const mid = (low + high) >>> 1
+        if (rows[mid].getBoundingClientRect().top < minTop) low = mid + 1
+        else high = mid
+      }
+      for (let i = low; i < rows.length; i++) {
+        const row = rows[i]
+        if (row.getBoundingClientRect().top >= window.innerHeight) break
+        if (waiting.has(row)) slots.push(row)
+      }
+      return slots
     }
     const mount = () => {
-      if (!rows) prioritize()
-      const end = Math.min(rows.length, next + ROWS_PER_FRAME)
-      for (; next < end; next++) waiting.get(rows[next])?.()
-      if (next === rows.length) setPending(null)
+      let count = 0
+      for (const el of waiting.keys()) {
+        reveal(el)
+        if (++count === ROWS_PER_FRAME) break
+      }
+      if (!waiting.size) setPending(null)
       else frame = requestAnimationFrame(mount)
     }
-    const onScroll = () => { rows = null }
+    const onScroll = () => {
+      const slots = visibleSlots()
+      if (slots.length) flushSync(() => slots.forEach(reveal))
+    }
+    visibleSlots().forEach(reveal)
     window.addEventListener('scroll', onScroll, { passive: true })
     frame = requestAnimationFrame(mount)
     return () => {

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { T } from '../i18n/fa.js'
 import './tabloading.css'
 
-export default function TabLoading({ label = T('loading') }) {
+export default function TabLoading({ label = T('loading'), compact = false }) {
   const box = useRef(null)
 
   useEffect(() => {
@@ -19,7 +19,7 @@ export default function TabLoading({ label = T('loading') }) {
   }, [])
 
   return (
-    <div ref={box} className="tab-loading" role="status">
+    <div ref={box} className={compact ? 'tab-loading compact' : 'tab-loading'} role="status">
       <span className="bspin ink" aria-hidden="true" />
       {label}
     </div>

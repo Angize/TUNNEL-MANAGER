@@ -3,7 +3,7 @@ import Field from '../../components/Field.jsx'
 import Select from '../../components/Select.jsx'
 import SwitchRow from '../../components/SwitchRow.jsx'
 import Reveal from '../../components/Reveal.jsx'
-import { SKEL_ROWS, SkelBlocks, SkelZone } from '../../components/Skeleton.jsx'
+import TabLoading from '../../components/TabLoading.jsx'
 import LoadFail from '../../components/LoadFail.jsx'
 import NumberInput from '../../components/NumberInput.jsx'
 import Stepper from '../../components/Stepper.jsx'
@@ -244,9 +244,7 @@ export default function CdnEdgeTab() {
   return (
     <div className="stpage cdnedge">
       {edges === null && !err ? (
-        <SkelZone>
-          <SkelBlocks rows={SKEL_ROWS.cdnEdge} />
-        </SkelZone>
+        <TabLoading />
       ) : null}
       {edges === null && err ? <LoadFail text={T('edge_load_failed') + ' ' + err} onRetry={load} /> : null}
       {edges ? (

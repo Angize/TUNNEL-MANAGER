@@ -18,7 +18,7 @@ import ToastHost from './components/ToastHost.jsx'
 import DialogHost from './components/DialogHost.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import Reveal from './components/Reveal.jsx'
-import { PageSkeleton } from './components/Skeleton.jsx'
+import TabLoading from './components/TabLoading.jsx'
 import LoadFail from './components/LoadFail.jsx'
 import { readError } from './lib/errors.js'
 import { T } from './i18n/fa.js'
@@ -28,7 +28,7 @@ import { ActsProvider, useActs } from './state/ActsContext.jsx'
 import { BulkInstallProvider } from './state/BulkInstallContext.jsx'
 import { OperationsProvider } from './state/Operations.jsx'
 import NodeJobs from './state/NodeJobs.jsx'
-import { HUB_IDS, hasPage, hubFirst, hubOf, hubSize, kindCount, pageComponent } from './pages/index.jsx'
+import { HUB_IDS, hasPage, hubFirst, hubOf, pageComponent } from './pages/index.jsx'
 
 const DEFAULT_INTERVAL = 2000
 const HIDDEN_INTERVAL = 4000
@@ -357,13 +357,7 @@ function Shell() {
             ) : configErr ? (
               <LoadFail text={T('boot_load_fail') + ' ' + configErr} onRetry={() => configRetry.current()} />
             ) : (
-              <PageSkeleton
-                page={page}
-                kind={kinds[page]}
-                tabs={hubSize(page)}
-                count={kindCount(kinds[page])}
-                summary={summary}
-              />
+              <TabLoading />
             )}
           </div>
         </main>

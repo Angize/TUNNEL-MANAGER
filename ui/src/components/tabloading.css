@@ -20,6 +20,18 @@
   animation-play-state: paused;
 }
 
+.tab-loading.compact {
+  min-block-size: 44px;
+  flex-direction: row;
+}
+
+@media (max-height: 640px) {
+  .tab-loading {
+    min-block-size: 44px;
+    flex-direction: row;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tab-loading > .bspin {
     animation: none;
