@@ -30,5 +30,5 @@ export function coarsePointer() {
 }
 
 export function restoreFocus(el) {
-  if (el && typeof el.focus === 'function' && document.contains(el)) el.focus()
+  if (el && typeof el.focus === 'function' && document.contains(el)) el.focus({ preventScroll: true })
 }
