@@ -101,6 +101,7 @@ export default function Modal({ icon, title, subtitle, footer, onClose, cls, bar
   }, [id])
 
   useLayoutEffect(() => {
+    if (coarsePointer()) return undefined
     const node = veil.current
     return () => leaveGhost(node)
   }, [])

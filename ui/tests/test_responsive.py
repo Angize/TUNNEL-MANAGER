@@ -2067,6 +2067,47 @@ class ResponsivePanel(unittest.TestCase):
             editor.locator(".mfoot .primary").click()
         self.assertEqual(posted[0]["a_raw_down_ip"], "")
 
+    def test_touch_dismisses_deep_tunnel_editor_before_the_next_scroll(self):
+        links = [dict(id=f"core{i}", name=f"core{i}", type="core", transport="udp", a_node="1",
+                      b_node="2", a_name="east", b_name="west", a_ip="192.0.2.1", b_ip="192.0.2.2")
+                 for i in range(60)]
+        with self.browser.new_context(viewport={"width": 393, "height": 785}, is_mobile=True, has_touch=True) as ctx:
+            page = ctx.new_page()
+            page.route(ORIGIN + "**", self.serve)
+            page.route("**/api/fleet?kind=core*", lambda r: r.fulfill(json={"links": links, "total": len(links)}))
+            page.goto(ORIGIN + "#page=core")
+            card = page.locator("[data-rid='core58']")
+            card.locator(".chead").tap()
+            edit = card.get_by_role("button", name="ویرایش", exact=True)
+            edit.scroll_into_view_if_needed()
+            edit.tap()
+            close = page.locator(".modal.edit .mfoot button.ghost")
+            expect(close).to_be_visible()
+            before = page.evaluate("scrollY")
+            self.assertGreater(before, 2000)
+            page.evaluate("""() => {
+                window.departingForms = []
+                new MutationObserver(records => {
+                    for (const record of records) for (const el of record.addedNodes)
+                        if (el.matches?.('.modalov.leaving')) departingForms.push(el.childElementCount)
+                }).observe(document.body, { childList: true })
+            }""")
+            close.tap()
+            expect(edit).to_be_focused()
+            self.assertAlmostEqual(page.evaluate("scrollY"), before, delta=1)
+            cdp = ctx.new_cdp_session(page)
+            try:
+                for i in range(13):
+                    cdp.send("Input.dispatchTouchEvent", dict(type="touchStart" if i == 0 else "touchMove",
+                             touchPoints=[dict(x=196, y=175 + 27 * i)]))
+                cdp.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+            finally:
+                cdp.detach()
+            page.wait_for_function("before => scrollY < before - 150", arg=before)
+            self.assertEqual(page.evaluate("departingForms"), [])
+            expect(card.locator(".chead")).to_have_attribute("aria-expanded", "true")
+            self.assertEqual(page.evaluate("location.hash"), "#page=core")
+
     def test_core_editor_and_nested_picker_hide_and_pause_the_sky_until_closed(self):
         self.resize(393, 851)
         link = {"id": "core10", "name": "core10", "type": "core", "transport": "udp",
