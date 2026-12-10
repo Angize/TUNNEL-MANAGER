@@ -5,9 +5,8 @@ import useBulkActions, { BULK_PING } from '../../lib/useBulk.js'
 import Toolbar from '../../components/Toolbar.jsx'
 import Reveal from '../../components/Reveal.jsx'
 import LoadBar from '../../components/LoadBar.jsx'
-import { SkelNodes, SkelZone, skelCount } from '../../components/Skeleton.jsx'
+import TabLoading from '../../components/TabLoading.jsx'
 import LoadFail from '../../components/LoadFail.jsx'
-import { useSummary } from '../../state/SummaryContext.jsx'
 import { useOpenTransfer } from '../../state/NodeJobs.jsx'
 import NodeCard from './NodeCard.jsx'
 import NodeAddModal from './NodeAddModal.jsx'
@@ -72,7 +71,6 @@ export default function NodesPage({ active }) {
   }, [query])
 
   const [data, reload, progress, loadErr] = usePolledData(load, query, active)
-  const skel = skelCount(useSummary(), 'nodes_total')
   const bulk = useBulk()
   const { asked, took, setDialog } = bulk
   const closeAdd = () => {
@@ -139,11 +137,9 @@ export default function NodesPage({ active }) {
 
       <Toolbar value={query} placeholder={T('nodes_search')} reorder={!actions.selecting} onSearch={setQuery} />
 
-      {loadErr ? null : <LoadBar on={data === null} value={progress} />}
+      {loadErr ? null : <LoadBar on={data === null && progress > 0} value={progress} />}
       {data === null && !loadErr ? (
-        <SkelZone>
-          <SkelNodes n={skel} />
-        </SkelZone>
+        <TabLoading compact />
       ) : null}
       {data === null && loadErr ? (
         <LoadFail text={T('nodes_load_fail') + ' ' + loadErr} onRetry={reload} />

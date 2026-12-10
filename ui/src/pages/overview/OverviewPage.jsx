@@ -2,7 +2,7 @@ import { useCallback, useRef } from 'react'
 import PageHead from '../../components/PageHead.jsx'
 import Icon from '../../components/Icon.jsx'
 import LoadBar from '../../components/LoadBar.jsx'
-import { SkelKpis, SkelOverview, SkelZone } from '../../components/Skeleton.jsx'
+import TabLoading from '../../components/TabLoading.jsx'
 import LoadFail from '../../components/LoadFail.jsx'
 import useRiseIn from '../../lib/useRiseIn.js'
 import AlertList from './AlertList.jsx'
@@ -95,14 +95,11 @@ export default function OverviewPage({ onNavigate }) {
     return (
       <>
         <PageHead icon="dash" titleKey="nav_overview" subKey="ov_sub" />
-        {loadErr ? null : <LoadBar on value={progress} />}
+        {loadErr ? null : <LoadBar on={progress > 0} value={progress} />}
         {loadErr ? (
           <LoadFail text={T('ov_load_fail') + ' ' + loadErr} onRetry={reload} />
         ) : (
-          <SkelZone>
-            <SkelKpis />
-            <SkelOverview />
-          </SkelZone>
+          <TabLoading />
         )}
       </>
     )

@@ -3,7 +3,7 @@ import PageHead from '../../components/PageHead.jsx'
 import Icon from '../../components/Icon.jsx'
 import Toolbar from '../../components/Toolbar.jsx'
 import LoadBar from '../../components/LoadBar.jsx'
-import { SkelLogs, SkelZone } from '../../components/Skeleton.jsx'
+import TabLoading from '../../components/TabLoading.jsx'
 import LoadFail from '../../components/LoadFail.jsx'
 import useRiseIn from '../../lib/useRiseIn.js'
 import { onScreen, stepFor } from '../../lib/riseIn.js'
@@ -276,14 +276,12 @@ export default function LogsPage() {
         ) : null}
       </Reveal>
 
-      {loadErr ? null : <LoadBar on={events === null} value={progress} />}
+      {loadErr ? null : <LoadBar on={events === null && progress > 0} value={progress} />}
       {events === null ? (
         loadErr ? (
           <LoadFail text={T('logs_load_fail') + ' ' + loadErr} onRetry={load} />
         ) : (
-          <SkelZone>
-            <SkelLogs />
-          </SkelZone>
+          <TabLoading compact />
         )
       ) : !events.length ? (
         <div className={'card muted empty' + (hiddenOut ? ' lgfempty' : '')}>

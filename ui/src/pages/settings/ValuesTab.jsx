@@ -10,7 +10,7 @@ import SettingsGroup from './SettingsGroup.jsx'
 import ModePicker, { modeLabel } from './ModePicker.jsx'
 import SaveDock from './SaveDock.jsx'
 import FormGate from './FormGate.jsx'
-import { SKEL_ROWS, SkelBlocks, SkelZone } from '../../components/Skeleton.jsx'
+import TabLoading from '../../components/TabLoading.jsx'
 import useRiseIn from '../../lib/useRiseIn.js'
 import { useSettingsForm } from './SettingsForm.jsx'
 import { FIELDS, fieldRange, fieldStep } from './tuning.js'
@@ -98,9 +98,7 @@ export default function ValuesTab({ active }) {
     return (
       <div className="stpage">
         {f.loadError ? null : (
-          <SkelZone>
-            <SkelBlocks rows={SKEL_ROWS.values} />
-          </SkelZone>
+          <TabLoading />
         )}
         <FormGate />
       </div>

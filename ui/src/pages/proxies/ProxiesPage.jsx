@@ -1,10 +1,9 @@
 import { useCallback, useRef, useState } from 'react'
 import Icon from '../../components/Icon.jsx'
 import LoadBar from '../../components/LoadBar.jsx'
-import { SkelHeads, SkelZone, skelCount } from '../../components/Skeleton.jsx'
+import TabLoading from '../../components/TabLoading.jsx'
 import LoadFail from '../../components/LoadFail.jsx'
 import Toolbar from '../../components/Toolbar.jsx'
-import { useSummary } from '../../state/SummaryContext.jsx'
 import ProxyCard from './ProxyCard.jsx'
 import ProxyModal from './ProxyModal.jsx'
 import { T } from '../../i18n/fa.js'
@@ -27,7 +26,6 @@ export default function ProxiesPage({ active }) {
   }, [])
 
   const [list, reload, progress, loadErr] = usePolledData(load, null, active)
-  const skel = skelCount(useSummary(), 'proxies')
 
   const listBox = useRef(null)
   const cardKey = (proxy) => proxy.id + ':' + (edits[proxy.id] || 0)
@@ -49,11 +47,9 @@ export default function ProxiesPage({ active }) {
         </button>
       </div>
       {(query || list?.length > 0) && <Toolbar value={query} placeholder={T('nodes_search')} onSearch={setQuery} />}
-      {loadErr ? null : <LoadBar on={list === null} value={progress} />}
+      {loadErr ? null : <LoadBar on={list === null && progress > 0} value={progress} />}
       {list === null && !loadErr ? (
-        <SkelZone>
-          <SkelHeads n={skel} />
-        </SkelZone>
+        <TabLoading compact />
       ) : null}
       {list === null && loadErr ? (
         <LoadFail text={T('px_load_fail') + ' ' + loadErr} onRetry={reload} />

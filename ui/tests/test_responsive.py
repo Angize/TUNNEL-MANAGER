@@ -290,11 +290,13 @@ class ResponsivePanel(unittest.TestCase):
                     const watch = new MutationObserver(() => {
                         const cards = [...list.querySelectorAll("[data-rid]")]
                         if (last === cards.length) return
-                        const visible = cards.some(el => {
+                        const visible = el => {
                             const r = el.getBoundingClientRect()
                             return r.top < innerHeight && r.bottom > 0
-                        })
-                        batches.push([cards.length - last, visible])
+                        }
+                        const onScreen = cards.filter(visible).length
+                        const incomplete = [...list.children].filter(el => !el.dataset.rid && visible(el)).length
+                        batches.push([cards.length - last, onScreen, incomplete])
                         last = cards.length
                         if (last === 60) watch.disconnect()
                     })
@@ -305,7 +307,9 @@ class ResponsivePanel(unittest.TestCase):
                 expect(cards).to_have_count(60)
                 batches = page.evaluate("batches")
                 self.assertTrue(batches[0][1], batches)
-                self.assertLessEqual(max(size for size, _ in batches), 10, batches)
+                self.assertLessEqual(batches[0][0], batches[0][1] + 5, batches)
+                self.assertEqual(max(incomplete for _, _, incomplete in batches), 0, batches)
+                self.assertLessEqual(max(size for size, _, _ in batches[1:]), 10, batches)
                 self.assertEqual(cards.evaluate_all("rows => rows.map(el => el.dataset.rid)"),
                                  [link["id"] for link in incoming])
                 self.assertAlmostEqual(page.evaluate("window.scrollY"), 1600, delta=3)
@@ -317,6 +321,30 @@ class ResponsivePanel(unittest.TestCase):
                 self.expect_swipe_tab(page, outer, 1 - index, source)
                 expect(cards).to_have_count(60)
                 self.assertAlmostEqual(page.evaluate("window.scrollY"), 1600, delta=3)
+
+    def test_first_read_does_not_scroll_through_placeholder_cards(self):
+        for route, endpoint, result in (
+            ("nodes", "nodes", {"nodes": [], "uptime_window": 24}),
+            ("logs", "events", {"events": [], "hidden": [], "hidden_out": 0}),
+        ):
+            for height in (568, 785):
+                with self.subTest(route=route, height=height), self.browser.new_context(
+                    viewport={"width": 393, "height": height}, is_mobile=True, has_touch=True
+                ) as ctx:
+                    page = ctx.new_page()
+                    page.route(ORIGIN + "**", self.serve)
+                    pending = []
+                    page.route("**/api/" + endpoint + "*", lambda req: pending.append(req))
+                    page.goto(ORIGIN + "#page=" + route)
+                    expect(page.locator("#view .tab-loading").first).to_be_attached()
+                    expect(page.locator("#view .skz")).to_have_count(0)
+                    page.wait_for_function("document.querySelector('#view .toolbar')")
+                    page.evaluate("window.scrollTo(0, document.scrollingElement.scrollHeight)")
+                    position = page.evaluate("scrollY")
+                    self.assertTrue(pending)
+                    pending.pop().fulfill(json=result)
+                    expect(page.locator("#view .card.empty").first).to_be_visible()
+                    self.assertAlmostEqual(page.evaluate("scrollY"), position, delta=1)
 
     def test_mobile_card_reorder_uses_its_grip_without_blocking_page_swipes(self):
         with self.browser.new_context(viewport={"width": 393, "height": 785}, is_mobile=True, has_touch=True) as ctx:

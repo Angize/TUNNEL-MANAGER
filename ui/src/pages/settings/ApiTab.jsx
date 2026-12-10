@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import Icon from '../../components/Icon.jsx'
 import CopyValue from '../../components/CopyValue.jsx'
-import { SKEL_ROWS, SkelBlocks, SkelZone } from '../../components/Skeleton.jsx'
+import TabLoading from '../../components/TabLoading.jsx'
 import useRiseIn from '../../lib/useRiseIn.js'
 import SaveDock from './SaveDock.jsx'
 import FormGate from './FormGate.jsx'
@@ -70,19 +70,11 @@ export default function ApiTab({ active }) {
       ) : f.loadError ? (
         <FormGate />
       ) : (
-        <SkelZone>
-          <SkelBlocks rows={SKEL_ROWS.apiForm} />
-        </SkelZone>
+        <TabLoading />
       )}
 
-      {seen ? (
-        <Suspense
-          fallback={
-            <SkelZone>
-              <SkelBlocks rows={SKEL_ROWS.apiDocs} />
-            </SkelZone>
-          }
-        >
+      {seen && (f.form || f.loadError) ? (
+        <Suspense fallback={<TabLoading />}>
           <ApiRef />
         </Suspense>
       ) : null}
