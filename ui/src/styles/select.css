@@ -272,20 +272,55 @@
 }
 
 .toolbar-sort {
-  flex: 0 0 112px;
+  flex: 0 0 42px;
   min-width: 0;
 }
 
 .toolbar-sort > .msbtn {
+  width: 42px;
+  height: 42px;
   min-height: 42px;
-  padding: 8px 9px;
-  font-size: 12px;
+  padding: 8px;
+  display: grid;
+  place-items: center;
 }
 
-.toolbar-sort > .msbtn > span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.toolbar-sort > .msbtn > .cv {
+  display: none;
+}
+
+.sort-mode-icon {
+  position: relative;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  color: var(--acc-tx);
+}
+
+.sort-mode-icon > .ic {
+  width: 21px;
+  height: 21px;
+  vertical-align: 0;
+}
+
+.sort-mode-direction {
+  position: absolute;
+  inset-inline-end: -4px;
+  inset-block-end: -4px;
+  display: grid;
+  width: 12px;
+  height: 12px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--acc-tx);
+}
+
+.sort-mode-direction > .ic {
+  width: 10px;
+  height: 10px;
+  vertical-align: 0;
 }
 
 .search-field > input {

@@ -108,7 +108,7 @@ export function SelectPop({ anchor, label, onClose, children }) {
   )
 }
 
-export default function Select({ items, value, placeholder, onChange, id, textDir, ...aria }) {
+export default function Select({ items, value, placeholder, onChange, id, textDir, triggerContent, ...aria }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const buttonRef = useRef(null)
@@ -149,7 +149,7 @@ export default function Select({ items, value, placeholder, onChange, id, textDi
         className={'msbtn' + (cur ? '' : ' ph') + (open ? ' open' : '')}
         onClick={() => list.length && setOpen(true)}
       >
-        <span dir={textDir}>{cur ? (cur.selectedLabel ?? cur.label) : placeholder || T('select')}</span>
+        {triggerContent ?? <span dir={textDir}>{cur ? (cur.selectedLabel ?? cur.label) : placeholder || T('select')}</span>}
         <span className="cv">
           <Icon name="chev" />
         </span>
