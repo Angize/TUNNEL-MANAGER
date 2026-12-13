@@ -7,13 +7,13 @@ const NATURAL = new Intl.Collator('fa', { numeric: true, sensitivity: 'base' })
 const ALPHABETICAL = new Intl.Collator('fa', { sensitivity: 'base' })
 
 export const SORT_OPTIONS = [
-  { v: 'manual', label: T('sort_manual'), selectedLabel: T('sort_manual_short') },
-  { v: 'numberAsc', label: T('sort_number_asc'), selectedLabel: T('sort_number_asc_short'), sub: T('sort_number_hint') },
-  { v: 'numberDesc', label: T('sort_number_desc'), selectedLabel: T('sort_number_desc_short'), sub: T('sort_number_hint') },
-  { v: 'alphaAsc', label: T('sort_alpha_asc'), selectedLabel: T('sort_alpha_asc_short') },
-  { v: 'alphaDesc', label: T('sort_alpha_desc'), selectedLabel: T('sort_alpha_desc_short') },
-  { v: 'createdAsc', label: T('sort_created_asc'), selectedLabel: T('sort_created_asc_short') },
-  { v: 'createdDesc', label: T('sort_created_desc'), selectedLabel: T('sort_created_desc_short') },
+  { v: 'manual', label: T('sort_manual') },
+  { v: 'numberAsc', label: T('sort_number_asc'), sub: T('sort_number_hint') },
+  { v: 'numberDesc', label: T('sort_number_desc'), sub: T('sort_number_hint') },
+  { v: 'alphaAsc', label: T('sort_alpha_asc') },
+  { v: 'alphaDesc', label: T('sort_alpha_desc') },
+  { v: 'createdAsc', label: T('sort_created_asc') },
+  { v: 'createdDesc', label: T('sort_created_desc') },
 ]
 
 function readMode(key) {
