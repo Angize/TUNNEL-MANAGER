@@ -20,6 +20,7 @@ import useBulk from '../../lib/useBulk.js'
 import { BulkBar, BulkButton, BulkProgress, BulkSheet } from '../../components/Bulk.jsx'
 import useCardReorder from '../../lib/useCardReorder.js'
 import { listBusy, reorderMode } from '../../lib/reorder.js'
+import { sortRecords, useListSort } from '../../lib/listSort.js'
 import { TunnelRow, useTunnelCardList } from './TunnelRows.jsx'
 import { splitBuilds } from '../../lib/builds.js'
 import { useActs } from '../../state/ActsContext.jsx'
@@ -28,6 +29,7 @@ import './tunnels.css'
 export default function TunnelsPage({ active }) {
   const { actFor, pendingFor, buildCount, refresh: actsRefresh } = useActs()
   const [query, setQuery] = usePageQuery('tunnels')
+  const [sortMode, setSortMode] = useListSort('tunnels')
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState(null)
   const [tagOverrides, setTagOverrides] = useState({})
@@ -85,7 +87,8 @@ export default function TunnelsPage({ active }) {
 
   const order = useCardReorder('tunnels', links.map((l) => l.id), afterAction)
   const byId = new Map(links.map((l) => [l.id, l]))
-  const ordered = order.map((id) => byId.get(id)).filter(Boolean)
+  const manualOrder = order.map((id) => byId.get(id)).filter(Boolean)
+  const ordered = sortRecords(manualOrder, sortMode, (link) => link.name)
   const builds = splitBuilds(pending, ordered)
   const listBox = useRef(null)
   const waiting = useTunnelCardList(
@@ -115,7 +118,7 @@ export default function TunnelsPage({ active }) {
       </div>
       <BulkProgress bulk={bulk} />
 
-      <Toolbar value={query} placeholder={T('tun_search')} reorder onSearch={setQuery} />
+      <Toolbar value={query} placeholder={T('tun_search')} reorder sort={sortMode} onSort={setSortMode} onSearch={setQuery} />
 
       {loadErr ? null : <LoadBar on={list === null && progress > 0} value={progress} />}
       {list !== null ? null : loadErr ? (
