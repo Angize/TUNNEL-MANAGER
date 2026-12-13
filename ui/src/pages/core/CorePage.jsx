@@ -22,12 +22,14 @@ import useCardReorder from '../../lib/useCardReorder.js'
 import { listBusy, reorderMode } from '../../lib/reorder.js'
 import { TunnelRow, useTunnelCardList } from '../tunnels/TunnelRows.jsx'
 import { splitBuilds } from '../../lib/builds.js'
+import { sortRecords, useListSort } from '../../lib/listSort.js'
 import { useActs } from '../../state/ActsContext.jsx'
 import './core.css'
 
 export default function CorePage({ active }) {
   const { actFor, pendingFor, buildCount, refresh: actsRefresh } = useActs()
   const [query, setQuery] = usePageQuery('core')
+  const [sortMode, setSortMode] = useListSort('core')
   const [tagOverrides, setTagOverrides] = useState({})
   const [edges, setEdges] = useState({})
   const [editing, setEditing] = useState(null)
@@ -104,7 +106,8 @@ export default function CorePage({ active }) {
 
   const order = useCardReorder('core', links.map((l) => l.id), afterAction)
   const byId = new Map(links.map((l) => [l.id, l]))
-  const ordered = order.map((id) => byId.get(id)).filter(Boolean)
+  const manualOrder = order.map((id) => byId.get(id)).filter(Boolean)
+  const ordered = sortRecords(manualOrder, sortMode, (link) => link.name)
   const builds = splitBuilds(pending, ordered)
   const listBox = useRef(null)
   const waiting = useTunnelCardList(
@@ -134,7 +137,7 @@ export default function CorePage({ active }) {
       </div>
       <BulkProgress bulk={bulk} />
 
-      <Toolbar value={query} placeholder={T('core_search')} reorder onSearch={setQuery} />
+      <Toolbar value={query} placeholder={T('core_search')} reorder sort={sortMode} onSort={setSortMode} onSearch={setQuery} />
 
       {loadErr ? null : <LoadBar on={list === null && progress > 0} value={progress} />}
       {list !== null ? null : loadErr ? (

@@ -271,6 +271,23 @@
   flex: 1;
 }
 
+.toolbar-sort {
+  flex: 0 0 112px;
+  min-width: 0;
+}
+
+.toolbar-sort > .msbtn {
+  min-height: 42px;
+  padding: 8px 9px;
+  font-size: 12px;
+}
+
+.toolbar-sort > .msbtn > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .search-field > input {
   width: 100%;
   min-width: 0;

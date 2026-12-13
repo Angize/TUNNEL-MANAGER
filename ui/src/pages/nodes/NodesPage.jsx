@@ -26,6 +26,7 @@ import usePageQuery from '../../lib/pageQuery.js'
 import useCardReorder from '../../lib/useCardReorder.js'
 import { listBusy, reorderMode } from '../../lib/reorder.js'
 import useCardList from '../../lib/useCardList.js'
+import { sortRecords, useListSort } from '../../lib/listSort.js'
 import './nodes.css'
 
 const NODE_ACTIONS = [
@@ -53,6 +54,7 @@ function StaleBanner({ count }) {
 
 export default function NodesPage({ active }) {
   const [query, setQuery] = usePageQuery('nodes')
+  const [sortMode, setSortMode] = useListSort('nodes')
   const [overrides, setOverrides] = useState({})
   const [adding, setAdding] = useState(false)
   const openTransfer = useOpenTransfer()
@@ -109,7 +111,8 @@ export default function NodesPage({ active }) {
 
   const order = useCardReorder('nodes', nodes.map((n) => n.id), reload)
   const byId = new Map(nodes.map((n) => [n.id, n]))
-  const ordered = order.map((id) => byId.get(id)).filter(Boolean)
+  const manualOrder = order.map((id) => byId.get(id)).filter(Boolean)
+  const ordered = sortRecords(manualOrder, sortMode, (node) => node.name)
   const actions = useBulkActions({ scope: 'nodes', list: data ? ordered : null })
   const exitSelection = actions.exit
   useEffect(() => {
@@ -135,7 +138,7 @@ export default function NodesPage({ active }) {
       </div>
       <BulkProgress bulk={actions} />
 
-      <Toolbar value={query} placeholder={T('nodes_search')} reorder={!actions.selecting} onSearch={setQuery} />
+      <Toolbar value={query} placeholder={T('nodes_search')} reorder={!actions.selecting} sort={sortMode} onSort={setSortMode} onSearch={setQuery} />
 
       {loadErr ? null : <LoadBar on={data === null && progress > 0} value={progress} />}
       {data === null && !loadErr ? (

@@ -3448,6 +3448,7 @@ def _node_view(n, pend, pxn, uw):
     _pon = bool(n.get("proxy_on"))
     _pid = str(n.get("proxy_id") or "")
     base = {"id": n["id"], "name": n["name"], "host": n["host"], "port": n["port"],
+            "created": n.get("created", 0),
             "proxy_on": _pon, "proxy_id": _pid,
             "proxy_name": pxn.get(_pid, "") if _pon else "",
             "disabled": bool(n.get("disabled")),
@@ -3773,7 +3774,7 @@ def api_node_add(d):
     with _reg_lock:
         pon, pid = valid_proxy_ref(d)
         node = {"id": secrets.token_hex(5), "name": name, "host": host, "port": port, "token": token,
-                "proxy_on": pon, "proxy_id": pid}
+                "proxy_on": pon, "proxy_id": pid, "created": time.time()}
         _node_unique(load_nodes(), name, host)
         with store_tx() as t:
             t.put(_NODES, node)
@@ -4083,6 +4084,8 @@ def _transfer_ready(jid, node, source, agent_state):
         if any(n["id"] != node["id"] and secret_eq(n["token"], node["token"]) for n in load_nodes()):
             raise Bad("transfer_alias", "این سرور با نشانی دیگری در پنل ثبت شده است", "this agent is already registered at another address")
         updated = dict(current or {}, **node)
+        if not current:
+            updated["created"] = time.time()
         if updated != current:
             with store_tx() as t:
                 t.put(_NODES, updated)
@@ -4253,6 +4256,7 @@ def _install_worker_inner(jid, cfg, name, agent_port, pon, pid, source=None):
         if source:
             _transfer_ready(jid, node, source, "installed")
             return
+        node["created"] = time.time()
         _install_step(jid, "register", "run")
         with _reg_lock:
             nodes = load_nodes()
@@ -7849,7 +7853,7 @@ def _create_tunnel_impl(d, h):
             tail = _drop_tunnel_from(_node_set(A, B), name)
             raise _node_failed(B, rb, tail or _HALF_UNDONE)
         act_step(h, tx("ثبتِ تونل", "saving the tunnel"), 3 + at, steps, stop=False)
-        rec = {"id": rid, "name": name, "type": ttype, "subnet": subnet,
+        rec = {"id": rid, "name": name, "type": ttype, "subnet": subnet, "created": time.time(),
                "tunnel_id": tid, "a_node": A["id"], "a_name": A["name"], "a_ip": a_ip,
                "b_node": B["id"], "b_name": B["name"], "b_ip": b_ip,
                **extra, **({"server_side": server_side} if ttype == "core" else {}),
